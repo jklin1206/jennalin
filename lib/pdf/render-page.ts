@@ -10,6 +10,7 @@
  */
 
 import type {
+  DocumentInitParameters,
   PDFDocumentProxy,
   RenderTask,
 } from "pdfjs-dist/types/src/display/api";
@@ -74,31 +75,24 @@ export interface LoadedPortfolio {
 }
 
 /**
- * Open the portfolio.
- *
- * `disableAutoFetch` is the important part: without it PDF.js quietly
- * back-fills the entire file in the background, which for this document means
- * pulling 85 MB even though the reader only ever looks at a few spreads.
+ * This portfolio embeds JPEG 2000 images, which PDF.js decodes through a
+ * WebAssembly build of OpenJPEG. Without these the images fail to decode and
+ * the page renders incomplete, with only a console warning to say so.
  */
-export async function loadPortfolioDocument(
-  url: string,
+const DOCUMENT_ASSETS = {
+  wasmUrl: PDFJS_ASSETS.wasm,
+  iccUrl: PDFJS_ASSETS.iccs,
+  cMapUrl: PDFJS_ASSETS.cMaps,
+  cMapPacked: true,
+  standardFontDataUrl: PDFJS_ASSETS.standardFonts,
+} as const;
+
+async function openDocument(
+  source: DocumentInitParameters,
   signal?: AbortSignal,
 ): Promise<LoadedPortfolio> {
   const pdfjs = await getPdfJs();
-  const task = pdfjs.getDocument({
-    url,
-    disableAutoFetch: true,
-    disableStream: false,
-    rangeChunkSize: 262_144,
-    // This portfolio embeds JPEG 2000 images, which PDF.js decodes through a
-    // WebAssembly build of OpenJPEG. Without these the images fail to decode
-    // and the page renders incomplete, with only a console warning.
-    wasmUrl: PDFJS_ASSETS.wasm,
-    iccUrl: PDFJS_ASSETS.iccs,
-    cMapUrl: PDFJS_ASSETS.cMaps,
-    cMapPacked: true,
-    standardFontDataUrl: PDFJS_ASSETS.standardFonts,
-  });
+  const task = pdfjs.getDocument({ ...source, ...DOCUMENT_ASSETS });
 
   signal?.addEventListener("abort", () => void task.destroy(), { once: true });
 
@@ -108,6 +102,42 @@ export async function loadPortfolioDocument(
   } catch (error) {
     throw asLoadError(error);
   }
+}
+
+/**
+ * Open the portfolio over the network.
+ *
+ * `disableAutoFetch` is the important part: without it PDF.js quietly
+ * back-fills the entire file in the background, which for this document means
+ * pulling 85 MB even though the reader only ever looks at a few spreads.
+ */
+export async function loadPortfolioDocument(
+  url: string,
+  signal?: AbortSignal,
+): Promise<LoadedPortfolio> {
+  return openDocument(
+    {
+      url,
+      disableAutoFetch: true,
+      disableStream: false,
+      rangeChunkSize: 262_144,
+    },
+    signal,
+  );
+}
+
+/**
+ * Open a PDF the owner just picked, from bytes already in memory.
+ *
+ * Range loading has nothing to work with here, and the publish flow reads
+ * every page anyway, so the whole file is handed over at once. PDF.js may
+ * detach the buffer; the upload sends the original `File`, not this copy.
+ */
+export async function loadPortfolioDocumentFromData(
+  data: ArrayBuffer,
+  signal?: AbortSignal,
+): Promise<LoadedPortfolio> {
+  return openDocument({ data }, signal);
 }
 
 function asLoadError(error: unknown): PdfLoadError {

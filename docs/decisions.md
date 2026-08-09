@@ -35,10 +35,12 @@ once, ahead of time, into WebP leaves; the viewer consumes a manifest of images
 and ships no PDF renderer at all. 85.4 MB became 7.2 MB, and the public client
 bundle lost PDF.js entirely.
 
-`scripts/prerender-leaves.ts` does this locally today. Phase 4 moves it into the
-admin upload, where the owner's browser converts the PDF at publish time. That
-keeps it off a Vercel function, which is what the spec's size limits require
-anyway. `lib/pdf/render-page.ts` is retained unused for exactly that purpose.
+`scripts/prerender-leaves.ts` does this locally.
+Phase 4 moved it into the admin upload, where the owner's browser converts the
+PDF at publish time; that keeps it off a Vercel function, which is what the
+spec's size limits require anyway.
+`lib/pdf/render-page.ts` was retained through Phases 2 and 3 for exactly that
+purpose and is now what `lib/pdf/convert-to-leaves.ts` is built on.
 
 The original reasoning follows.
 
@@ -142,6 +144,93 @@ error. Quoting does not prevent it; escaping each `$` as `\$` does.
 Vercel environment variables are not processed by dotenv, so the hash is pasted
 there unescaped. Documented in `.env.example` and the README because it costs an
 hour to rediscover.
+
+## A publish session is a signed ticket, not a request parameter
+
+The upload-token endpoint has to answer "which folder may this browser write
+into?" fifty-odd times per publish, and there is no database to remember the
+answer between requests.
+
+Letting the browser send the publish id would mean a client could name the
+folder that is currently live and overwrite the book in place.
+So the server mints the id once, in `/api/portfolio/publish/start`, and returns
+a short-lived JWT over it.
+Every later request carries that ticket, and both the token endpoint and the
+promotion endpoint derive the id from the signature rather than from the
+payload.
+
+The ticket is signed with `AUTH_SECRET` but under a different issuer and
+audience from the session cookie, so neither can be presented as the other.
+Verified: replaying a session cookie as a ticket is refused.
+
+## Blob paths are an allowlist, not a filter
+
+`classifyUploadPathname` accepts exactly three shapes inside one publish's
+folder and refuses everything else without interpreting it, including a leaf
+name spelled any way but the canonical `leaf-000.webp`.
+Refusal is the default, so a future filename that nobody anticipated is rejected
+rather than allowed.
+
+Cleanup works the same way round: candidate folders come from listing
+`portfolio/` folded, each candidate has to parse back into the exact publish-id
+format, and only objects listed under that folder are deleted.
+`current.json` lives outside every publish folder and so can never be a
+candidate.
+
+## The pointer is read from origin storage, not the CDN
+
+Blob refuses a `cacheControlMaxAge` below one minute, and `current.json` is the
+one object here that is overwritten in place.
+A cached read could therefore serve the previous book for up to a minute after a
+publish, which is exactly the moment the owner is watching.
+`get(..., { useCache: false })` reads from origin storage instead; everything
+else keeps the default month, because every other object has a URL unique to its
+publish.
+
+## The home page renders per request
+
+Spec section 7 asks that a `list()` not run for every visitor and that the cache
+be invalidated only after a successful publish. The page satisfies the first by
+reading one small pointer object and never listing, and `revalidatePath("/")`
+still runs at the end of promotion.
+
+It was first written as a cached page with `revalidate = 3600`, relying on that
+invalidation to make a new book appear. Testing the flow against a real store
+showed the page never regenerated under `next start`, by path or by time, so a
+publish did not change the site at all. That is a host behaviour rather than a
+bug in this code, and it may well work on Vercel, but "replace the live
+portfolio without a redeploy" is the product's central promise and cannot rest
+on a caching guarantee this repository cannot verify.
+
+`export const dynamic = "force-dynamic"` makes it unconditional. The cost is one
+pointer read per render, a small JSON object next to a book of images. Verified
+by breaking `current.json` in the live store and watching the page fall back to
+`/public` with no rebuild, then recover when it was restored.
+
+One consequence worth knowing: Blob writes take a few seconds to become visible
+even to an origin read, so the first visitor immediately after a publish can
+still be served the previous book. It corrects itself on the next request.
+
+## The upload panel is loaded the way the viewer is
+
+The conversion code is behind two boundaries.
+`dynamic(..., { ssr: false })` keeps it out of the server build, and a second
+`import()` inside the publish handler keeps it out of the admin page's first
+chunk.
+
+The first boundary is not cosmetic: with the panel imported normally, Turbopack
+emitted a 524 KB SSR chunk containing PDF.js for a route that can never run it.
+Verified after the change by walking the chunk graph reachable from `/`: PDF.js
+and the Blob SDK appear in neither it nor `.next/server`.
+
+## PDF.js assets are vendored at build time, not committed
+
+The in-browser conversion needs the worker, the OpenJPEG WebAssembly build,
+cmaps, iccs, and standard fonts to be served from `/public`, and those are
+git-ignored.
+`prebuild` runs `sync:pdfjs-assets`, so Vercel produces them during the build
+rather than the repository carrying five megabytes of vendored binaries that
+would then need to be kept in step with `pdfjs-dist`.
 
 ## The admin entrance is a gesture, not a link
 
