@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -13,8 +13,15 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Jenna Lin — Portfolio",
+  title: "Jenna Lin - Portfolio",
   description: "Architecture portfolio of Jenna Lin.",
+};
+
+// Matches --ink, so mobile browser chrome continues the page instead of
+// capping it with a white bar.
+export const viewport: Viewport = {
+  themeColor: "#0b0b0a",
+  colorScheme: "dark",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

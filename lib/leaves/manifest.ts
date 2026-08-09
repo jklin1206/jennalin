@@ -87,8 +87,53 @@ export function leafWindow(
   return leaves.slice(start, end + 1);
 }
 
-/** One-based position for the counter, ignoring the synthetic back cover. */
-export function leafLabel(manifest: LeafManifest, index: number) {
-  const clamped = Math.min(Math.max(index, 0), manifest.contentLeafCount - 1);
-  return { current: clamped + 1, total: manifest.contentLeafCount };
+export interface LeafPosition {
+  /** Shown in the counter, without the total. */
+  text: string;
+  /** Total to show beside it, or null where a count would be meaningless. */
+  total: number | null;
+  /** Spoken when the position changes. */
+  announcement: string;
+}
+
+/**
+ * Where the reader is, phrased for what is actually on screen.
+ *
+ * A spread shows two leaves at once, so reporting only the left one tells the
+ * reader they are on page 50 while page 51 is under their eyes. The closing
+ * leaf is not a page at all and is named rather than numbered.
+ */
+export function leafPosition(
+  manifest: LeafManifest,
+  index: number,
+  paired: boolean,
+): LeafPosition {
+  const total = manifest.contentLeafCount;
+  if (total <= 0) return { text: "", total: null, announcement: "" };
+
+  if (manifest.leaves[index]?.isBackCover) {
+    // Counting it would claim a page the reader is not looking at.
+    return { text: "End", total: null, announcement: "Back cover" };
+  }
+
+  const first = Math.min(Math.max(index, 0), total - 1) + 1;
+  const facing = manifest.leaves[index + 1];
+  const showsTwo =
+    paired && index > 0 && facing !== undefined && !facing.isBackCover;
+
+  if (!showsTwo) {
+    return {
+      text: `${first}`,
+      total,
+      announcement: `Page ${first} of ${total}`,
+    };
+  }
+
+  const second = Math.min(first + 1, total);
+  return {
+    // En dash: a range, not a subtraction.
+    text: `${first}–${second}`,
+    total,
+    announcement: `Pages ${first} and ${second} of ${total}`,
+  };
 }

@@ -55,6 +55,45 @@ than bandwidth-bound**.
 Phase 1 therefore builds the PDF.js viewer first and measures it, rather than
 committing to either approach up front. See `docs/phase-1-findings.md`.
 
+## The viewer decides the spread, not page-flip
+
+page-flip chooses between one page and two from width alone
+(`blockWidth < minWidth * 2`), which knows nothing about how tall the space is.
+On a portrait tablet that kept a two-page spread filling 57% of the height with
+the rest empty.
+
+The viewer decides instead, from the geometry: a spread is used only when two
+leaves side by side still reach the full height, which is exactly
+`availableWidth >= availableHeight * 2 * leafAspect`. Below that a single page
+is strictly larger. On a 768x1024 tablet the leaf went from 361px wide to 637px.
+
+page-flip has no orientation setter, so the adapter writes its threshold out of
+reach in whichever direction it wants. Two consequences are documented in
+`flip-book-adapter.tsx`: the settings object is read live on every layout pass,
+which is what makes this work, and page-flip mirrors `minWidth` onto its
+container as a CSS floor, which has to be cleared or the book is measured at the
+sentinel's size.
+
+## Turn requests are queued, not dropped
+
+page-flip ignores `flipNext` while a turn is running but reports itself readable
+again after about 100ms of an 820ms animation. A reader clicking at a natural
+pace therefore lost better than half their clicks to a control that looked live:
+eight clicks at 300ms apart advanced three spreads.
+
+Requests are now counted and worked off, and a backlog shortens the animation so
+the book riffles to catch up. Eight clicks advance eight spreads at any speed.
+This is also why the turn controls no longer carry a busy state: the queue makes
+one unnecessary, and a disabled button cannot accept the next click.
+
+## Transient unavailability is `aria-disabled`, never `disabled`
+
+Disabling a focused button blurs it and drops focus to the document body, so
+every keyboard page turn used to mean tabbing back from the top of the page.
+Controls that are only briefly unavailable therefore use `aria-disabled` and
+guard in the handler, which says the same thing to assistive technology while
+keeping the button focusable.
+
 ## page-flip is unmaintained
 
 `page-flip@2.0.7` was last published 2022-05-12, predates React 19, and ships no
@@ -81,6 +120,17 @@ WebAssembly OpenJPEG build that must be pointed at with `wasmUrl`. Without it,
 decoding fails **silently** apart from a console warning, and affected pages
 render incomplete. `cMapUrl`, `iccUrl`, and `standardFontDataUrl` are configured
 for the same reason.
+
+## Reduced motion cannot mean zero
+
+`page-flip` throws `Invalid flipping time` for a flipping time of zero, and the
+throw happens in the constructor. Honouring `prefers-reduced-motion` by asking
+for no animation therefore meant the book never appeared at all: the viewer sat
+on "Opening" for good. It now asks for one millisecond, the shortest page-flip
+accepts, which lands on the next frame.
+
+The adapter's failures are also caught now and shown as the error notice with
+the PDF download, rather than leaving the reader on a page that never arrives.
 
 ## Local `.env` files silently truncate bcrypt hashes
 

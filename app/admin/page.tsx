@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { currentOwner } from "@/lib/auth";
@@ -28,6 +29,9 @@ export default async function AdminPage() {
         </div>
 
         <SignOutButton />
+        <Link className="panel-back" href="/">
+          Back to the portfolio
+        </Link>
       </section>
     </main>
   );

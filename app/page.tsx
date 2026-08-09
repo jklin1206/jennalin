@@ -8,12 +8,17 @@ import { PortfolioViewerLoader } from "@/components/portfolio-viewer";
  */
 const MANIFEST_URL = "/leaves/manifest.json";
 const PDF_URL = "/portfolio.pdf";
+const OWNER = "Jenna Lin";
 
 export default function HomePage() {
   return (
     <div className="page page--book">
-      <SiteHeader name="Jenna Lin" />
-      <PortfolioViewerLoader manifestUrl={MANIFEST_URL} pdfUrl={PDF_URL} />
+      <SiteHeader name={OWNER} />
+      <PortfolioViewerLoader
+        manifestUrl={MANIFEST_URL}
+        pdfUrl={PDF_URL}
+        owner={OWNER}
+      />
     </div>
   );
 }

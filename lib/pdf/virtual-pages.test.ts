@@ -2,9 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildVirtualPages,
   isSpread,
-  leafLabel,
   sourcePagesFor,
-  windowAround,
   type SourcePageSize,
 } from "./virtual-pages";
 
@@ -52,6 +50,25 @@ describe("buildVirtualPages", () => {
     const map = buildVirtualPages(realDocument(), { withBackCover: false });
     expect(map.pages).toHaveLength(51);
     expect(map.pages.some((p) => p.isBackCover)).toBe(false);
+  });
+
+  it("leaves an even count alone, since it already ends on a single leaf", () => {
+    // A portrait cover plus one landscape spread is two leaves; padding it to
+    // three would leave the last page hanging, which is what padding prevents.
+    const map = buildVirtualPages([
+      { pageNumber: 1, widthPt: 612, heightPt: 792 },
+      { pageNumber: 2, widthPt: 1224, heightPt: 792 },
+    ]);
+    expect(map.contentLeafCount).toBe(3);
+    expect(map.pages).toHaveLength(4);
+
+    const even = buildVirtualPages([
+      { pageNumber: 1, widthPt: 612, heightPt: 792 },
+      { pageNumber: 2, widthPt: 612, heightPt: 792 },
+    ]);
+    expect(even.contentLeafCount).toBe(2);
+    expect(even.pages).toHaveLength(2);
+    expect(even.pages.some((p) => p.isBackCover)).toBe(false);
   });
 
   it("marks only the first leaf as the cover and leaves it whole", () => {
@@ -152,43 +169,5 @@ describe("sourcePagesFor", () => {
   it("returns ascending, deduplicated source pages", () => {
     const map = buildVirtualPages(realDocument());
     expect(sourcePagesFor(map.pages.slice(0, 5))).toEqual([1, 2, 3]);
-  });
-});
-
-describe("windowAround", () => {
-  it("keeps two leaves behind and four ahead", () => {
-    const map = buildVirtualPages(realDocument());
-    const window = windowAround(map.pages, 10);
-    expect(window[0].index).toBe(8);
-    expect(window.at(-1)!.index).toBe(14);
-  });
-
-  it("clamps at the start of the book", () => {
-    const map = buildVirtualPages(realDocument());
-    expect(windowAround(map.pages, 0)[0].index).toBe(0);
-  });
-
-  it("clamps at the end of the book", () => {
-    const map = buildVirtualPages(realDocument());
-    const last = map.pages.length - 1;
-    expect(windowAround(map.pages, last).at(-1)!.index).toBe(last);
-  });
-});
-
-describe("leafLabel", () => {
-  it("is one-based and counts only content leaves", () => {
-    const map = buildVirtualPages(realDocument());
-    expect(leafLabel(map, 0)).toEqual({ current: 1, total: 51 });
-    expect(leafLabel(map, 50)).toEqual({ current: 51, total: 51 });
-  });
-
-  it("never reports the synthetic back cover as leaf 52", () => {
-    const map = buildVirtualPages(realDocument());
-    expect(leafLabel(map, 51)).toEqual({ current: 51, total: 51 });
-  });
-
-  it("clamps a negative index", () => {
-    const map = buildVirtualPages(realDocument());
-    expect(leafLabel(map, -3)).toEqual({ current: 1, total: 51 });
   });
 });

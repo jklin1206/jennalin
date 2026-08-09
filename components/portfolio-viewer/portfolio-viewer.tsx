@@ -8,7 +8,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import {
-  leafLabel,
+  leafPosition,
   leafWindow,
   loadLeafManifest,
   ManifestError,
@@ -24,9 +24,12 @@ export interface PortfolioViewerProps {
   manifestUrl: string;
   /** Original PDF, offered as a download. */
   pdfUrl: string;
+  /** Whose portfolio this is; closes the book on the back cover. */
+  owner: string;
 }
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+const LEAVES_PER_SPREAD = 2;
 
 /** Subscribes to the media query rather than mirroring it into state. */
 function usePrefersReducedMotion(): boolean {
@@ -41,7 +44,11 @@ function usePrefersReducedMotion(): boolean {
   );
 }
 
-export function PortfolioViewer({ manifestUrl, pdfUrl }: PortfolioViewerProps) {
+export function PortfolioViewer({
+  manifestUrl,
+  pdfUrl,
+  owner,
+}: PortfolioViewerProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   const adapterRef = useRef<FlipAdapter | null>(null);
@@ -51,24 +58,29 @@ export function PortfolioViewer({ manifestUrl, pdfUrl }: PortfolioViewerProps) {
   const [errorMessage, setErrorMessage] = useState("");
   const [index, setIndex] = useState(0);
   const [mode, setMode] = useState<ViewMode>("spread");
-  const [isFlipping, setIsFlipping] = useState(false);
   const reducedMotion = usePrefersReducedMotion();
 
   /**
-   * Size the book from the available height.
+   * Decide how the book sits in the space, then size it to fill that space.
    *
-   * page-flip derives its height from whatever width it is handed, so left to
-   * itself it grows past the viewport and its hit area swallows the controls.
-   * For a book `cols` leaves wide, height = (width / cols) x leaf ratio, so
-   * capping width caps height.
+   * A spread earns its place only when two leaves side by side still reach the
+   * full height. Below that it is just a smaller book floating in empty space,
+   * and one large page reads better: a portrait tablet gains about 75% in leaf
+   * width by turning single pages.
+   *
+   * page-flip derives its height from whatever width it is handed, so for a
+   * book `cols` leaves wide, height = (width / cols) x leaf ratio. Capping the
+   * width is therefore how the height gets capped, which is what keeps the
+   * book's hit area off the controls below it.
    */
   const fitFrame = useCallback(
-    (viewMode: ViewMode, leafAspectRatio: number): boolean => {
+    (
+      leafAspectRatio: number,
+      canSpread: boolean,
+    ): { mode: ViewMode; resized: boolean } | null => {
       const stage = stageRef.current;
       const frame = frameRef.current;
-      if (!stage || !frame) return false;
-
-      const cols = viewMode === "single-page" ? 1 : 2;
+      if (!stage || !frame) return null;
 
       // Collapse the frame before measuring. The stage is a grid item, so a
       // frame that is currently too wide would otherwise stretch its own
@@ -79,15 +91,22 @@ export function PortfolioViewer({ manifestUrl, pdfUrl }: PortfolioViewerProps) {
       const availableHeight = stage.clientHeight;
       frame.style.width = previous;
 
+      const spreadHeight = availableHeight * LEAVES_PER_SPREAD;
+      const nextMode: ViewMode =
+        canSpread && availableWidth >= spreadHeight * leafAspectRatio
+          ? "spread"
+          : "single-page";
+      const cols = nextMode === "spread" ? LEAVES_PER_SPREAD : 1;
+
       const width = Math.floor(
         Math.min(availableWidth, availableHeight * cols * leafAspectRatio),
       );
-      if (width <= 0) return false;
+      if (width <= 0) return null;
 
       const next = `${width}px`;
-      if (previous === next) return false;
-      frame.style.width = next;
-      return true;
+      const resized = previous !== next;
+      if (resized) frame.style.width = next;
+      return { mode: nextMode, resized };
     },
     [],
   );
@@ -144,30 +163,41 @@ export function PortfolioViewer({ manifestUrl, pdfUrl }: PortfolioViewerProps) {
 
     let cancelled = false;
     const leafAspectRatio = manifest.leafWidthPt / manifest.leafHeightPt;
-    fitFrame("spread", leafAspectRatio);
+    const canSpread = manifest.leaves.length > 1;
+    const fit = fitFrame(leafAspectRatio, canSpread);
+    const initialMode = fit?.mode ?? "spread";
+    setMode(initialMode);
 
     (async () => {
-      const adapter = await FlipAdapter.create(frame, {
-        leaves: manifest.leaves,
-        leafAspectRatio,
-        reducedMotion,
-        onFlip: (next) => {
-          setIndex(next);
-          syncWindow(next, manifest);
-        },
-        onOrientationChange: setMode,
-        onFlipStateChange: setIsFlipping,
-        onReady: () => {
-          if (!cancelled) setStatus("ready");
-        },
-      });
+      try {
+        const adapter = await FlipAdapter.create(frame, {
+          leaves: manifest.leaves,
+          leafAspectRatio,
+          reducedMotion,
+          colophon: owner,
+          mode: initialMode,
+          onFlip: (next) => {
+            setIndex(next);
+            syncWindow(next, manifest);
+          },
+          onReady: () => {
+            if (!cancelled) setStatus("ready");
+          },
+        });
 
-      if (cancelled) {
-        adapter.destroy();
-        return;
+        if (cancelled) {
+          adapter.destroy();
+          return;
+        }
+        adapterRef.current = adapter;
+        syncWindow(0, manifest);
+      } catch {
+        // Without this the viewer sits on "Opening" forever. The reader gets
+        // the notice and the download instead of a page that never arrives.
+        if (cancelled) return;
+        setErrorMessage("The book could not be opened.");
+        setStatus("error");
       }
-      adapterRef.current = adapter;
-      syncWindow(0, manifest);
     })();
 
     return () => {
@@ -175,23 +205,30 @@ export function PortfolioViewer({ manifestUrl, pdfUrl }: PortfolioViewerProps) {
       adapterRef.current?.destroy();
       adapterRef.current = null;
     };
-  }, [manifest, reducedMotion, fitFrame, syncWindow]);
+  }, [manifest, reducedMotion, owner, fitFrame, syncWindow]);
 
-  // Keep the book inside the viewport as the mode or window changes.
+  // Keep the book filling the viewport as the window changes.
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage || !manifest) return;
     const leafAspectRatio = manifest.leafWidthPt / manifest.leafHeightPt;
+    const canSpread = manifest.leaves.length > 1;
+
     const refit = () => {
-      if (fitFrame(mode, leafAspectRatio)) {
-        window.dispatchEvent(new Event("resize"));
-      }
+      const fit = fitFrame(leafAspectRatio, canSpread);
+      if (!fit) return;
+      setMode(fit.mode);
+      const adapter = adapterRef.current;
+      if (!adapter) return;
+      adapter.setMode(fit.mode);
+      adapter.update();
     };
+
     refit();
     const observer = new ResizeObserver(refit);
     observer.observe(stage);
     return () => observer.disconnect();
-  }, [manifest, mode, fitFrame]);
+  }, [manifest, fitFrame]);
 
   const goNext = useCallback(() => adapterRef.current?.next(), []);
   const goPrev = useCallback(() => adapterRef.current?.prev(), []);
@@ -219,11 +256,11 @@ export function PortfolioViewer({ manifestUrl, pdfUrl }: PortfolioViewerProps) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [status, goNext, goPrev]);
 
-  const label = manifest
-    ? leafLabel(manifest, index)
-    : { current: 0, total: 0 };
+  const position = manifest
+    ? leafPosition(manifest, index, mode === "spread")
+    : { text: "", total: null, announcement: "" };
   const atStart = index === 0;
-  const atEnd = manifest ? index >= manifest.contentLeafCount - 1 : false;
+  const atEnd = manifest ? index >= manifest.leaves.length - 1 : false;
 
   /*
    * A closed book occupies only half the two-leaf frame, so the cover would
@@ -256,7 +293,7 @@ export function PortfolioViewer({ manifestUrl, pdfUrl }: PortfolioViewerProps) {
       <section className="viewer viewer--notice" role="alert">
         <p className="notice-title">{errorMessage}</p>
         <a className="control control--text" href={pdfUrl} download>
-          Download the PDF instead
+          <span className="control-label">Download the PDF instead</span>
         </a>
       </section>
     );
@@ -280,11 +317,13 @@ export function PortfolioViewer({ manifestUrl, pdfUrl }: PortfolioViewerProps) {
       </div>
 
       <ViewerControls
-        current={label.current}
-        total={label.total}
+        position={position.text}
+        announcement={position.announcement}
+        total={position.total}
+        ready={status === "ready"}
         atStart={atStart}
         atEnd={atEnd}
-        busy={isFlipping || status !== "ready"}
+        busy={status !== "ready"}
         pdfUrl={pdfUrl}
         onPrev={goPrev}
         onNext={goNext}

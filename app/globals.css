@@ -268,10 +268,51 @@ body {
   opacity: 0.45;
 }
 
-/* The synthetic back cover is board, not paper. */
+/*
+ * The synthetic back cover is board, not paper.
+ *
+ * At the same value as the page behind it, it read as a failed render: a black
+ * rectangle on black with a stray highlight down one edge. Lifting it clear of
+ * the background, ruling an inset margin, and setting the owner's name on it
+ * makes the last turn land on a closed book instead.
+ */
 .flip-leaf[data-back-cover="true"] {
-  background-color: var(--ink-raised);
+  background-color: #1b1b19;
   background-image: none;
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.06),
+    0 22px 50px -18px rgb(0 0 0 / 0.75);
+}
+
+/*
+ * Centred by absolute position rather than by grid: page-flip writes `display`
+ * onto every leaf inline, so a display-based layout here would be overridden.
+ */
+.flip-leaf-colophon {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  z-index: 3;
+  padding: var(--s3) var(--s6);
+  border-block: 1px solid rgb(255 255 255 / 0.12);
+  color: var(--muted);
+  font-size: clamp(0.6rem, 1.1vw, 0.72rem);
+  letter-spacing: 0.42em;
+  /* Centred text, so the trailing letter-space does need cancelling. */
+  text-indent: 0.42em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* Board, not paper: no bright line where a sheet would catch the light. */
+.flip-leaf[data-back-cover="true"]::after {
+  background: linear-gradient(
+    to left,
+    rgb(0 0 0 / 0.28),
+    rgb(0 0 0 / 0.08) 45%,
+    transparent 100%
+  );
 }
 
 /* Controls ---------------------------------------------------------------- */
@@ -303,6 +344,15 @@ body {
     background-color 200ms var(--ease-out);
 }
 
+/*
+ * Letter-spacing hangs off the last character, so tracked text inside a centred
+ * button sits a pixel or two left of true centre. Pulling that trailing space
+ * back off the end squares it up.
+ */
+.control-label {
+  margin-right: -0.18em;
+}
+
 .control--icon {
   border-color: var(--rule);
   border-radius: 999px;
@@ -321,18 +371,24 @@ body {
   font-weight: 500;
 }
 
-.control:hover:not(:disabled) {
+.control:hover:not(:disabled, [aria-disabled="true"]) {
   color: var(--paper);
   border-color: var(--rule-strong);
 }
 
-.control--solid:hover:not(:disabled) {
+.control--solid:hover:not(:disabled, [aria-disabled="true"]) {
   background: #fff;
   border-color: #fff;
   color: var(--ink);
 }
 
-.control:disabled {
+/*
+ * `aria-disabled` is used for anything transient, so a turn control keeps focus
+ * across the page turn the reader just asked for. It gets the same treatment as
+ * a truly disabled control.
+ */
+.control:disabled,
+.control[aria-disabled="true"] {
   color: #55554f;
   border-color: #ffffff0f;
   cursor: default;
@@ -363,9 +419,20 @@ body {
   color: #55554f;
 }
 
+.counter-total {
+  margin-right: -0.08em;
+}
+
 /* Notices ----------------------------------------------------------------- */
 
+/*
+ * A notice replaces the book, so it must also replace the book's row template.
+ * Inheriting `minmax(0, 1fr) auto` pins the title to the top and the action to
+ * the bottom with the whole viewport between them.
+ */
 .viewer--notice {
+  grid-template-rows: none;
+  grid-auto-rows: max-content;
   place-content: center;
   justify-items: center;
   gap: var(--s4);
@@ -397,11 +464,15 @@ body {
   background: var(--ink-raised);
 }
 
+/*
+ * No text-indent here. That trick cancels trailing letter-spacing on centred
+ * text; on left-aligned text it just pushes the title 4px right of everything
+ * below it.
+ */
 .panel-title {
   font-size: 1.1rem;
   font-weight: 400;
   letter-spacing: 0.26em;
-  text-indent: 0.26em;
   text-transform: uppercase;
 }
 

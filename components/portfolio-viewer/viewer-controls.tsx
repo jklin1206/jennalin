@@ -1,8 +1,14 @@
 "use client";
 
 interface ViewerControlsProps {
-  current: number;
-  total: number;
+  /** Where the reader is, already phrased: "1", "2–3", "End". */
+  position: string;
+  /** The same position, spoken. */
+  announcement: string;
+  /** Shown after the position, or null where a count would be meaningless. */
+  total: number | null;
+  /** False until the book is open, which shows a placeholder instead. */
+  ready: boolean;
   atStart: boolean;
   atEnd: boolean;
   busy: boolean;
@@ -53,9 +59,47 @@ function DownloadMark() {
   );
 }
 
+/**
+ * Turn controls that keep their focus.
+ *
+ * These are marked `aria-disabled` rather than `disabled`. A page turn takes
+ * most of a second, and disabling the button the reader just pressed blurs it,
+ * dropping focus to the document body: every keyboard turn would then mean
+ * tabbing back from the top of the page. `aria-disabled` says the same thing to
+ * assistive technology while leaving the button focusable.
+ */
+function TurnButton({
+  label,
+  inert,
+  onActivate,
+  children,
+}: {
+  label: string;
+  inert: boolean;
+  onActivate: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      className="control control--icon"
+      onClick={() => {
+        if (inert) return;
+        onActivate();
+      }}
+      aria-disabled={inert || undefined}
+      aria-label={label}
+    >
+      {children}
+    </button>
+  );
+}
+
 export function ViewerControls({
-  current,
+  position,
+  announcement,
   total,
+  ready,
   atStart,
   atEnd,
   busy,
@@ -65,40 +109,36 @@ export function ViewerControls({
 }: ViewerControlsProps) {
   return (
     <div className="viewer-controls">
-      <button
-        type="button"
-        className="control control--icon"
-        onClick={onPrev}
-        disabled={busy || atStart}
-        aria-label="Previous page"
+      <TurnButton
+        label="Previous page"
+        inert={busy || atStart}
+        onActivate={onPrev}
       >
         <Chevron direction="left" />
-      </button>
+      </TurnButton>
 
       <p className="counter">
-        <span className="counter-current">{total > 0 ? current : "·"}</span>
-        <span className="counter-sep" aria-hidden="true">
-          /
-        </span>
-        <span className="counter-total">{total > 0 ? total : "·"}</span>
+        <span className="counter-current">{ready ? position : "·"}</span>
+        {(!ready || total !== null) && (
+          <>
+            <span className="counter-sep" aria-hidden="true">
+              /
+            </span>
+            <span className="counter-total">{ready ? total : "·"}</span>
+          </>
+        )}
         <span className="sr-only" aria-live="polite">
-          {total > 0 ? `Page ${current} of ${total}` : ""}
+          {announcement}
         </span>
       </p>
 
-      <button
-        type="button"
-        className="control control--icon"
-        onClick={onNext}
-        disabled={busy || atEnd}
-        aria-label="Next page"
-      >
+      <TurnButton label="Next page" inert={busy || atEnd} onActivate={onNext}>
         <Chevron direction="right" />
-      </button>
+      </TurnButton>
 
       <a className="control control--text" href={pdfUrl} download>
         <DownloadMark />
-        <span>PDF</span>
+        <span className="control-label">PDF</span>
       </a>
     </div>
   );

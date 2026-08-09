@@ -40,9 +40,13 @@ export interface VirtualPage {
 
 export interface BuildVirtualPagesOptions {
   /**
-   * Append a blank leaf so the book ends on a single back cover. Page-flip
-   * engines that show the first page alone also want the last page alone,
-   * which requires an even leaf count.
+   * Allow a blank closing leaf so the book ends on a single back cover.
+   *
+   * Page-flip engines that show the first leaf alone also show the last leaf
+   * alone and pair up everything between, which only works out when the total
+   * leaf count is even. An odd count therefore gets one blank leaf; an even
+   * count already ends correctly and gets none, so the last real page closes
+   * the book itself.
    */
   withBackCover?: boolean;
   /**
@@ -137,7 +141,9 @@ export function buildVirtualPages(
   const leafWidthPt = pages[0]?.widthPt ?? 0;
   const leafHeightPt = pages[0]?.heightPt ?? 0;
 
-  if (withBackCover && contentLeafCount > 0) {
+  // Only an odd count needs padding. Adding a leaf to an even count would
+  // create the hanging final page this is meant to avoid.
+  if (withBackCover && contentLeafCount % 2 === 1) {
     pages.push({
       index: pages.length,
       sourcePage: null,
@@ -167,32 +173,8 @@ export function sourcePagesFor(pages: VirtualPage[]): number[] {
   return [...seen].sort((a, b) => a - b);
 }
 
-/**
- * Leaves to keep rendered around the current position.
- *
- * Defaults follow spec section 6: two leaves behind, four ahead.
+/*
+ * Windowing and the page counter used to live here, from when the viewer read
+ * the PDF directly. The viewer now reads the generated manifest instead, so
+ * both belong to `lib/leaves/manifest.ts` and are tested there.
  */
-export function windowAround(
-  pages: VirtualPage[],
-  currentIndex: number,
-  behind = 2,
-  ahead = 4,
-): VirtualPage[] {
-  const start = Math.max(0, currentIndex - behind);
-  const end = Math.min(pages.length - 1, currentIndex + ahead);
-  return pages.slice(start, end + 1);
-}
-
-/**
- * Human-facing position for the page counter.
- *
- * Counts content leaves so the reader sees "3 of 51", never the underlying
- * spread number, and never counts the synthetic back cover.
- */
-export function leafLabel(
-  map: VirtualPageMap,
-  index: number,
-): { current: number; total: number } {
-  const clamped = Math.min(Math.max(index, 0), map.contentLeafCount - 1);
-  return { current: clamped + 1, total: map.contentLeafCount };
-}

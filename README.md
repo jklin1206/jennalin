@@ -75,7 +75,8 @@ components/
     viewer-controls.tsx   drawn icons, counter, download
 lib/
   auth.ts                 bcrypt + signed cookie, server only
-  leaves/manifest.ts      the published book as a list of images
+  leaves/manifest.ts      the published book as a list of images, plus the
+                          leaf window and the reader's position
   pdf/virtual-pages.ts    pure source-page to book-leaf mapping
   pdf/render-page.ts      browser PDF.js; unused by the public site, kept for
                           the Phase 4 in-browser conversion
@@ -94,6 +95,19 @@ the book ends on a single leaf the way it begins.
 `lib/pdf/virtual-pages.ts` is pure and has no PDF.js or DOM dependency, so the
 mapping is unit tested directly. The pre-render script and the viewer share it,
 which is why the split cannot drift between them.
+
+A closing leaf is appended only when the content count is odd. Showing the first
+and last leaves alone and pairing the rest needs an even total, so an even count
+already ends correctly and padding it would create the hanging page the padding
+exists to prevent.
+
+## How the book fits the screen
+
+Two leaves face the reader only when a spread still reaches the full height of
+the space; below that a single page is strictly larger, so a portrait tablet
+turns one page at a time rather than showing a small spread in a tall empty
+frame. The viewer makes that call from the measured geometry and the flip engine
+follows. `docs/decisions.md` has the reasoning and what it costs.
 
 ## Signing in
 

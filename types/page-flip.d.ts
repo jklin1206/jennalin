@@ -63,6 +63,13 @@ declare module "page-flip" {
     getCurrentPageIndex(): number;
     getPageCount(): number;
     getOrientation(): FlipOrientation;
+    /**
+     * The live settings object, re-read on every layout pass. Writing to it is
+     * how the adapter steers the orientation rule; see `setMode` there.
+     */
+    getSettings(): Required<PageFlipSettings>;
+    /** Re-measure against the container and re-show the current leaf. */
+    update(): void;
     getBoundsRect(): {
       left: number;
       top: number;

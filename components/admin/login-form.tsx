@@ -77,7 +77,9 @@ export function LoginForm() {
       )}
 
       <button type="submit" className="control control--solid" disabled={busy}>
-        {busy ? "Signing in" : "Sign in"}
+        <span className="control-label">
+          {busy ? "Signing in" : "Sign in"}
+        </span>
       </button>
     </form>
   );
