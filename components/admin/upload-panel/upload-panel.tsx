@@ -66,6 +66,7 @@ export function UploadPanel() {
   const [detected, setDetected] = useState<Detected | null>(null);
   const [error, setError] = useState("");
   const [outcome, setOutcome] = useState<PublishOutcome | null>(null);
+  const [dragging, setDragging] = useState(false);
 
   const busy = progress !== null;
 
@@ -80,8 +81,8 @@ export function UploadPanel() {
     return () => window.removeEventListener("beforeunload", warn);
   }, [busy]);
 
-  const onPick = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
-    const picked = event.currentTarget.files?.[0] ?? null;
+  /** Both ways in, the dialog and the drop, land here. */
+  const acceptFile = useCallback((picked: File | null) => {
     setError("");
     setOutcome(null);
     if (!picked) {
@@ -93,6 +94,13 @@ export function UploadPanel() {
     setProblem(found ?? "");
     setFile(found ? null : picked);
   }, []);
+
+  const onPick = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      acceptFile(event.currentTarget.files?.[0] ?? null);
+    },
+    [acceptFile],
+  );
 
   async function publish() {
     // aria-disabled keeps the button focusable, so the guard lives here.
@@ -166,48 +174,58 @@ export function UploadPanel() {
 
       <div className="form">
         {/*
-          The visible control is ours, not the browser's.
+          The real input is the click target, not a stand-in for it.
 
-          A bare file input paints its own button through
-          `::file-selector-button`, whose hit area and behaviour belong to the
-          browser rather than to this page, and which cannot be relied on to
-          open the dialog everywhere. The real input stays exactly as it was,
-          keeping its semantics and its place in the tab order; it is only moved
-          out of sight, and the button beside it does nothing but forward the
-          click. The wrapper shows focus so the hidden input still looks focused
-          when it is.
+          It is rendered on top of the button at zero opacity, so a press lands
+          on the file input itself: no programmatic `.click()`, no hidden
+          element the browser might refuse to open a dialog for, and no reliance
+          on `::file-selector-button`, whose behaviour belongs to the browser
+          rather than to this page. The input keeps its label, its focus and its
+          place in the tab order; the button beneath is decoration.
+
+          Dropping a file works too, and is the way through if the dialog will
+          not open at all.
         */}
         <div className="field">
           <label className="field-label" htmlFor={FILE_INPUT_ID}>
             Portfolio PDF
           </label>
-          <div className="file-picker">
-            <button
-              type="button"
-              className="control control--text"
-              onClick={() => inputRef.current?.click()}
-              // Reached by clicking only; the input itself carries the label,
-              // the keyboard focus and the accessible role.
-              tabIndex={-1}
-              aria-hidden="true"
-            >
-              <span className="control-label">Choose file</span>
-            </button>
+          <div
+            className="file-drop"
+            data-dragging={dragging || undefined}
+            onDragOver={(event) => {
+              if (busy) return;
+              event.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(event) => {
+              event.preventDefault();
+              setDragging(false);
+              if (busy) return;
+              acceptFile(event.dataTransfer.files?.[0] ?? null);
+            }}
+          >
+            <span className="file-trigger">
+              <span className="control control--text" aria-hidden="true">
+                <span className="control-label">Choose file</span>
+              </span>
+              <input
+                ref={inputRef}
+                id={FILE_INPUT_ID}
+                className="file-input"
+                type="file"
+                accept="application/pdf,.pdf"
+                onChange={onPick}
+                disabled={busy}
+              />
+            </span>
             <span className="file-picker-name">
               {file
-                ? `${file.name} · ${formatMegabytes(file.size)}`
-                : "No file chosen"}
+                ? `${file.name} \u00b7 ${formatMegabytes(file.size)}`
+                : "or drop a PDF here"}
             </span>
           </div>
-          <input
-            ref={inputRef}
-            id={FILE_INPUT_ID}
-            className="sr-only"
-            type="file"
-            accept="application/pdf,.pdf"
-            onChange={onPick}
-            disabled={busy}
-          />
         </div>
 
         {problem && (

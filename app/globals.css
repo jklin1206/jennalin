@@ -287,6 +287,9 @@ body {
 /*
  * Centred by absolute position rather than by grid: page-flip writes `display`
  * onto every leaf inline, so a display-based layout here would be overridden.
+ *
+ * No rules around it. The board is already a frame, and the name has to be the
+ * brightest thing on a page that holds nothing else.
  */
 .flip-leaf-colophon {
   position: absolute;
@@ -294,15 +297,35 @@ body {
   left: 50%;
   translate: -50% -50%;
   z-index: 3;
-  padding: var(--s3) var(--s6);
-  border-block: 1px solid rgb(255 255 255 / 0.12);
-  color: var(--muted);
-  font-size: clamp(0.6rem, 1.1vw, 0.72rem);
+  display: grid;
+  justify-items: center;
+  gap: clamp(var(--s3), 1.6vh, var(--s6));
+  padding-inline: var(--s6);
+  text-align: center;
+}
+
+.flip-leaf-colophon-name {
+  font-size: clamp(0.95rem, 2vw, 1.5rem);
   letter-spacing: 0.42em;
   /* Centred text, so the trailing letter-space does need cancelling. */
   text-indent: 0.42em;
   text-transform: uppercase;
+  color: var(--paper);
   white-space: nowrap;
+}
+
+.flip-leaf-colophon-contact {
+  font-size: clamp(0.7rem, 1.15vw, 0.92rem);
+  letter-spacing: 0.06em;
+  color: var(--muted-strong);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  transition: color 200ms var(--ease-out);
+}
+
+.flip-leaf-colophon-contact:hover,
+.flip-leaf-colophon-contact:focus-visible {
+  color: var(--paper);
 }
 
 /* Board, not paper: no bright line where a sheet would catch the light. */
@@ -605,37 +628,69 @@ body {
 /*
  * The file picker.
  *
- * The input itself is out of sight but still focusable and still the labelled
- * control, so assistive technology and the keyboard get the real thing. The
- * button beside it is only a target for the mouse, which is why the wrapper
- * carries the focus ring: the element that takes focus cannot show one.
+ * The input is laid over the button at zero opacity, so the press lands on the
+ * real file input rather than on something that has to forward it. That keeps
+ * the browser's own dialog behaviour on the only element entitled to open it,
+ * and leaves the input labelled, focusable and in the tab order. The button
+ * underneath is decoration, which is why the wrapper carries the focus ring.
  */
-.file-picker {
+.file-drop {
   display: flex;
   align-items: center;
   gap: var(--s3);
   min-width: 0;
+  padding: var(--s2);
+  margin-inline: calc(var(--s2) * -1);
+  border: 1px dashed transparent;
+  transition:
+    border-color 200ms var(--ease-out),
+    background-color 200ms var(--ease-out);
+}
+
+/* A file is over the panel and will be taken if it is let go. */
+.file-drop[data-dragging] {
+  border-color: var(--rule-strong);
+  background: #ffffff08;
+}
+
+.file-trigger {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.file-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.file-input:disabled {
+  cursor: default;
+}
+
+.file-trigger:focus-within .control {
+  outline: 2px solid var(--paper);
+  outline-offset: 3px;
+}
+
+.file-trigger:hover .control {
+  color: var(--paper);
+  border-color: var(--rule-strong);
+}
+
+.file-trigger:has(.file-input:disabled) .control {
+  color: #55554f;
+  border-color: #ffffff0f;
 }
 
 .file-picker-name {
   font-size: 0.78rem;
   color: var(--muted);
   overflow-wrap: anywhere;
-}
-
-.field:has(.sr-only:focus-visible) .file-picker .control {
-  outline: 2px solid var(--paper);
-  outline-offset: 3px;
-}
-
-.field:has(.sr-only:disabled) .file-picker .control {
-  color: #55554f;
-  border-color: #ffffff0f;
-  cursor: default;
-}
-
-.field:has(.sr-only:disabled) .file-picker-name {
-  color: #55554f;
 }
 
 /* Progress ---------------------------------------------------------------- */

@@ -3,6 +3,7 @@ import { PortfolioViewerLoader } from "@/components/portfolio-viewer";
 import { getPortfolioSources } from "@/lib/portfolio";
 
 const OWNER = "Jenna Lin";
+const CONTACT = "linjenna12@gmail.com";
 
 /**
  * Rendered per request, so the pointer is always the live one.
@@ -31,6 +32,7 @@ export default async function HomePage() {
         manifestUrl={manifestUrl}
         pdfUrl={pdfUrl}
         owner={OWNER}
+        contact={CONTACT}
       />
     </div>
   );

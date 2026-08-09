@@ -24,7 +24,7 @@ export interface FlipAdapterOptions {
   leafAspectRatio: number;
   reducedMotion: boolean;
   /** Set on the closing leaf, so the book ends on something rather than nothing. */
-  colophon: string;
+  colophon: { name: string; contact: string };
   /** Whether the space suits two leaves side by side. */
   mode: ViewMode;
   onFlip: (index: number) => void;
@@ -103,10 +103,23 @@ export class FlipAdapter {
       leaf.dataset.side = i % 2 === 0 ? "right" : "left";
       if (entry.isBackCover) {
         leaf.dataset.backCover = "true";
-        // A blank board reads as a failed render. A colophon reads as the end.
-        const colophon = document.createElement("span");
+        // A blank board reads as a failed render. A colophon reads as the end,
+        // and is where someone who has just finished the book looks for a way
+        // to get in touch.
+        const colophon = document.createElement("div");
         colophon.className = "flip-leaf-colophon";
-        colophon.textContent = this.options.colophon;
+
+        const name = document.createElement("span");
+        name.className = "flip-leaf-colophon-name";
+        name.textContent = this.options.colophon.name;
+        colophon.appendChild(name);
+
+        const contact = document.createElement("a");
+        contact.className = "flip-leaf-colophon-contact";
+        contact.href = `mailto:${this.options.colophon.contact}`;
+        contact.textContent = this.options.colophon.contact;
+        colophon.appendChild(contact);
+
         leaf.appendChild(colophon);
       }
       if (entry.placeholder) {
