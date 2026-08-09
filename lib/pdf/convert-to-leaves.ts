@@ -91,12 +91,33 @@ export interface ConvertOptions {
  * `toBlob` silently falls back to PNG when it cannot, which would upload
  * megabytes of PNG under a `.webp` name and be rejected by the upload token's
  * content-type restriction with nothing to explain it. Better to say so first.
+ *
+ * This asks the question through `toBlob`, the same call the conversion makes.
+ * It used to ask through `toDataURL` on a blank one-pixel canvas, which is not
+ * the same question: reading pixels back off a canvas is what fingerprinting
+ * works through, so privacy extensions intercept exactly that, and a tiny blank
+ * canvas is the case they special-case hardest. Chrome would then be told it
+ * could not encode WebP, which it plainly can.
  */
-function canEncodeWebp(): boolean {
+async function canEncodeWebp(): Promise<boolean> {
   const probe = document.createElement("canvas");
-  probe.width = 1;
-  probe.height = 1;
-  return probe.toDataURL("image/webp").startsWith("data:image/webp");
+  probe.width = 8;
+  probe.height = 8;
+  const context = probe.getContext("2d");
+  if (!context || typeof probe.toBlob !== "function") return false;
+  // Something to encode. A blank canvas is the case anti-fingerprinting code
+  // is most likely to special-case.
+  context.fillStyle = "#808080";
+  context.fillRect(0, 0, 8, 8);
+
+  try {
+    const blob = await new Promise<Blob | null>((resolve) => {
+      probe.toBlob(resolve, "image/webp", 0.8);
+    });
+    return blob?.type === "image/webp";
+  } catch {
+    return false;
+  }
 }
 
 function encodeWebp(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
@@ -107,7 +128,9 @@ function encodeWebp(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
         else
           reject(
             new ConversionError(
-              "This browser could not encode the page images.",
+              "The page images could not be created. An extension that blocks " +
+                "canvas reading will do this; try a private window with " +
+                "extensions off, or another browser.",
               "unsupported-browser",
             ),
           );
@@ -143,9 +166,17 @@ function makePlaceholder(source: HTMLCanvasElement): string | null {
   context.filter = "blur(0.6px)";
   context.drawImage(source, 0, 0, width, height);
 
-  const encoded = tiny.toDataURL("image/webp", PLACEHOLDER_QUALITY);
-  tiny.width = 0;
-  tiny.height = 0;
+  // Reading a canvas back can be refused outright rather than merely answered
+  // badly. A stand-in is a nicety, so it is never worth failing a publish for.
+  let encoded = "";
+  try {
+    encoded = tiny.toDataURL("image/webp", PLACEHOLDER_QUALITY);
+  } catch {
+    return null;
+  } finally {
+    tiny.width = 0;
+    tiny.height = 0;
+  }
   return encoded.startsWith("data:image/webp") ? encoded : null;
 }
 
@@ -185,9 +216,11 @@ export async function convertPdfToLeaves(
     quality = WEBP_QUALITY,
   } = options;
 
-  if (!canEncodeWebp()) {
+  if (!(await canEncodeWebp())) {
     throw new ConversionError(
-      "This browser cannot produce the page images. Try Chrome, Edge, Firefox, or Safari 16 or newer.",
+      "The page images could not be created. An extension that blocks canvas " +
+        "reading, such as a privacy or anti-fingerprinting one, will do this. " +
+        "Try a private window with extensions off, or another browser.",
       "unsupported-browser",
     );
   }
