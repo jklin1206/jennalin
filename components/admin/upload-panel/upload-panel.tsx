@@ -93,7 +93,19 @@ export function UploadPanel() {
 
   async function publish() {
     // aria-disabled keeps the button focusable, so the guard lives here.
-    if (busy || !file) return;
+    if (busy) return;
+    /*
+     * Say why nothing happened. The button is dimmed rather than truly
+     * disabled, so it accepts the press and would otherwise sit there silently,
+     * which reads as broken rather than as "not yet". Focus goes to the picker,
+     * which is the thing that needs attention.
+     */
+    if (!file) {
+      // A rejected file already explains itself; saying it twice is noise.
+      if (!problem) setError("Choose a PDF first.");
+      inputRef.current?.focus();
+      return;
+    }
     setError("");
     setOutcome(null);
     setDetected(null);
