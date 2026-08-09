@@ -602,43 +602,40 @@ body {
  * keyboard behaviour and its accessible name. Only the browser's button is
  * restyled, to the same rule-and-tracking as `.control--text`.
  */
-.field-file {
+/*
+ * The file picker.
+ *
+ * The input itself is out of sight but still focusable and still the labelled
+ * control, so assistive technology and the keyboard get the real thing. The
+ * button beside it is only a target for the mouse, which is why the wrapper
+ * carries the focus ring: the element that takes focus cannot show one.
+ */
+.file-picker {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-width: 0;
+}
+
+.file-picker-name {
   font-size: 0.78rem;
-  color: var(--muted-strong);
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
-.field-file::file-selector-button {
-  min-height: 44px;
-  margin-right: var(--s3);
-  padding-inline: var(--s3);
-  border: 1px solid var(--rule);
-  background: transparent;
-  color: var(--muted-strong);
-  font-family: inherit;
-  font-size: 0.68rem;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  cursor: pointer;
-  transition:
-    color 200ms var(--ease-out),
-    border-color 200ms var(--ease-out);
+.field:has(.sr-only:focus-visible) .file-picker .control {
+  outline: 2px solid var(--paper);
+  outline-offset: 3px;
 }
 
-.field-file:not(:disabled)::file-selector-button:hover {
-  color: var(--paper);
-  border-color: var(--rule-strong);
-}
-
-.field-file:disabled,
-.field-file:disabled::file-selector-button {
+.field:has(.sr-only:disabled) .file-picker .control {
   color: #55554f;
   border-color: #ffffff0f;
   cursor: default;
 }
 
-.field-file:focus-visible {
-  outline: 2px solid var(--paper);
-  outline-offset: 3px;
+.field:has(.sr-only:disabled) .file-picker-name {
+  color: #55554f;
 }
 
 /* Progress ---------------------------------------------------------------- */

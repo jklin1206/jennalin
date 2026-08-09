@@ -47,6 +47,9 @@ function describeProgress(progress: PublishProgress): {
   }
 }
 
+/** Ties the visible label to the input that is out of sight. */
+const FILE_INPUT_ID = "portfolio-pdf";
+
 /** What the PDF turned out to contain, once it has been read. */
 interface Detected {
   sourcePages: number;
@@ -162,23 +165,50 @@ export function UploadPanel() {
       </p>
 
       <div className="form">
-        <label className="field">
-          <span className="field-label">Portfolio PDF</span>
+        {/*
+          The visible control is ours, not the browser's.
+
+          A bare file input paints its own button through
+          `::file-selector-button`, whose hit area and behaviour belong to the
+          browser rather than to this page, and which cannot be relied on to
+          open the dialog everywhere. The real input stays exactly as it was,
+          keeping its semantics and its place in the tab order; it is only moved
+          out of sight, and the button beside it does nothing but forward the
+          click. The wrapper shows focus so the hidden input still looks focused
+          when it is.
+        */}
+        <div className="field">
+          <label className="field-label" htmlFor={FILE_INPUT_ID}>
+            Portfolio PDF
+          </label>
+          <div className="file-picker">
+            <button
+              type="button"
+              className="control control--text"
+              onClick={() => inputRef.current?.click()}
+              // Reached by clicking only; the input itself carries the label,
+              // the keyboard focus and the accessible role.
+              tabIndex={-1}
+              aria-hidden="true"
+            >
+              <span className="control-label">Choose file</span>
+            </button>
+            <span className="file-picker-name">
+              {file
+                ? `${file.name} · ${formatMegabytes(file.size)}`
+                : "No file chosen"}
+            </span>
+          </div>
           <input
             ref={inputRef}
-            className="field-file"
+            id={FILE_INPUT_ID}
+            className="sr-only"
             type="file"
             accept="application/pdf,.pdf"
             onChange={onPick}
             disabled={busy}
           />
-        </label>
-
-        {file && !busy && (
-          <p className="panel-note">
-            {file.name} &middot; {formatMegabytes(file.size)}
-          </p>
-        )}
+        </div>
 
         {problem && (
           <p className="form-error" role="alert">
