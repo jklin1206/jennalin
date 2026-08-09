@@ -1,17 +1,30 @@
 @import "tailwindcss";
 
 /*
- * Monochrome architectural shell (spec section 5).
+ * Monochrome architectural shell.
  *
- * The interface is deliberately near-black and warm-white so the PDF, which
- * keeps its original colours, is the only thing on the page carrying colour.
+ * Experience surface: the book is the work, so the interface stays quiet and
+ * the only colour on screen comes from the portfolio pages themselves.
  */
 :root {
-  --ink: #090909;
+  --ink: #0b0b0a;
+  --ink-raised: #131312;
   --paper: #f3f1ec;
-  --muted: #9a9a96;
-  --rule: #26262433;
-  --leaf-shadow: 0 18px 60px rgb(0 0 0 / 0.55);
+  --muted: #8f8f8a;
+  --muted-strong: #b4b4ae;
+  --rule: #ffffff1a;
+  --rule-strong: #ffffff2e;
+
+  /* 4-unit base: the mid steps an 8-only scale misses. */
+  --s1: 0.25rem;
+  --s2: 0.5rem;
+  --s3: 0.75rem;
+  --s4: 1rem;
+  --s6: 1.5rem;
+  --s8: 2rem;
+  --s12: 3rem;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @theme inline {
@@ -32,6 +45,7 @@ body {
   font-family: var(--font-geist-sans), system-ui, sans-serif;
   font-synthesis-weight: none;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 .sr-only {
@@ -46,33 +60,76 @@ body {
   border: 0;
 }
 
+/* Page shells ------------------------------------------------------------- */
+
 .page {
-  display: flex;
-  flex-direction: column;
   min-height: 100dvh;
-  gap: clamp(1rem, 3vh, 2.5rem);
-  padding: clamp(1.25rem, 4vw, 3rem);
 }
+
+/*
+ * The book owns the viewport. Header and controls are sized to their content
+ * so every remaining pixel of height goes to the artifact.
+ */
+.page--book {
+  display: grid;
+  /* minmax(0,·) on both axes: without it a wide book stretches its own
+     container and the fit calculation can never shrink it back. */
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: clamp(var(--s4), 2.4vh, var(--s8));
+  height: 100dvh;
+  padding: clamp(var(--s6), 3.5vh, var(--s12)) clamp(var(--s4), 3vw, var(--s12))
+    clamp(var(--s4), 2.5vh, var(--s8));
+  overflow: hidden;
+}
+
+.page--centered {
+  display: grid;
+  place-items: center;
+  padding: var(--s6);
+}
+
+/* Header ------------------------------------------------------------------ */
 
 .site-header {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem;
-  padding-bottom: clamp(0.75rem, 2vh, 1.25rem);
-  border-bottom: 1px solid var(--rule);
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s2);
+  text-align: center;
 }
 
-.site-header h1 {
-  font-size: clamp(1rem, 1.6vw, 1.25rem);
-  font-weight: 500;
-  letter-spacing: 0.14em;
+.wordmark {
+  position: relative;
+  display: inline-block;
+  font-size: clamp(0.95rem, 1.5vw, 1.15rem);
+  font-weight: 400;
+  letter-spacing: 0.42em;
+  /* Optical: letter-spacing pads the right side; pull it back to true centre. */
+  text-indent: 0.42em;
   text-transform: uppercase;
+  color: var(--paper);
+  /* Triple-tap opens sign-in, so suppress the browser's line selection. */
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
 }
 
-.site-header p {
-  font-size: clamp(0.7rem, 1.1vw, 0.8rem);
-  letter-spacing: 0.22em;
+.wordmark-rule {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -0.42em;
+  height: 1px;
+  background: var(--muted-strong);
+  transform-origin: 50% 50%;
+  transition: transform 260ms var(--ease-out);
+}
+
+.site-header-label {
+  font-size: 0.66rem;
+  letter-spacing: 0.3em;
+  text-indent: 0.3em;
   text-transform: uppercase;
   color: var(--muted);
 }
@@ -80,138 +137,374 @@ body {
 /* Viewer ------------------------------------------------------------------ */
 
 .viewer {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: clamp(1rem, 2.5vh, 1.75rem);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: clamp(var(--s4), 2.2vh, var(--s6));
+  min-width: 0;
   min-height: 0;
 }
 
 .viewer-stage {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  min-height: 0;
-  flex: 1;
-}
-
-/*
- * Width is set in JS from the available height, because page-flip derives its
- * height from whatever width it is handed and would otherwise grow past the
- * viewport and cover the controls.
- */
-.flip-frame {
-  max-width: 1400px;
-}
-
-/* Reserve the book's box before it loads so nothing shifts underneath it. */
-.viewer-placeholder {
+  position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
-  width: min(92vw, 1400px);
-  aspect-ratio: 612 / 792;
-  max-height: 74vh;
-  color: var(--muted);
-  font-size: 0.8rem;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
+  min-width: 0;
+  min-height: 0;
 }
 
-.flip-stage {
-  margin-inline: auto;
+.flip-frame {
+  /* Width is set from available height in JS; see portfolio-viewer.tsx. */
+  max-width: 100%;
+  animation: book-arrive 900ms var(--ease-out) both;
+  /* Follows the turn rather than racing it; see data-align below. */
+  transition: translate 620ms var(--ease-out);
 }
+
+/* A single cover fills half the frame, so centre the half that is showing. */
+.flip-frame[data-align="front"] {
+  translate: -25% 0;
+}
+
+.flip-frame[data-align="back"] {
+  translate: 25% 0;
+}
+
+.flip-frame--reserved {
+  width: min(100%, 92vh * 1.545);
+  aspect-ratio: 1224 / 792;
+}
+
+/* The one authored moment: the book settles in as if set down on the table. */
+@keyframes book-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+.viewer-loading {
+  position: absolute;
+  font-size: 0.66rem;
+  letter-spacing: 0.3em;
+  text-indent: 0.3em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* Leaves and binding ------------------------------------------------------ */
 
 .flip-leaf {
-  background: #fdfdfb;
+  background-color: #fbfaf7;
+  background-size: cover;
+  background-position: center;
   overflow: hidden;
-  box-shadow: var(--leaf-shadow);
+  box-shadow: 0 22px 50px -18px rgb(0 0 0 / 0.75);
 }
 
-.flip-leaf-canvas {
+.flip-leaf-image {
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 420ms var(--ease-out);
 }
 
-.viewer-message {
-  color: var(--muted);
-  font-size: 0.82rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  text-align: center;
+.flip-leaf[data-loaded="true"] .flip-leaf-image {
+  opacity: 1;
 }
+
+/*
+ * The binding.
+ *
+ * Each page carries its own gutter shading on the edge that meets the spine,
+ * so the shadow travels with the sheet as it turns instead of sitting on top
+ * of the animation. A thin bright line at the very edge reads as the page
+ * catching light where it curves into the fold.
+ */
+.flip-leaf::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  width: clamp(18px, 5%, 46px);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.flip-leaf[data-side="right"]::after {
+  left: 0;
+  background:
+    linear-gradient(
+      to right,
+      rgb(0 0 0 / 0.34),
+      rgb(0 0 0 / 0.11) 38%,
+      transparent 100%
+    ),
+    linear-gradient(to right, rgb(255 255 255 / 0.5), transparent 2px);
+}
+
+.flip-leaf[data-side="left"]::after {
+  right: 0;
+  background:
+    linear-gradient(
+      to left,
+      rgb(0 0 0 / 0.34),
+      rgb(0 0 0 / 0.11) 38%,
+      transparent 100%
+    ),
+    linear-gradient(to left, rgb(255 255 255 / 0.5), transparent 2px);
+}
+
+/* One page at a time is a page held open, not a bound gutter. */
+.viewer[data-mode="single-page"] .flip-leaf::after {
+  opacity: 0.45;
+}
+
+/* The synthetic back cover is board, not paper. */
+.flip-leaf[data-back-cover="true"] {
+  background-color: var(--ink-raised);
+  background-image: none;
+}
+
+/* Controls ---------------------------------------------------------------- */
 
 .viewer-controls {
   display: flex;
   align-items: center;
-  gap: clamp(0.75rem, 2vw, 1.5rem);
+  justify-content: center;
+  gap: clamp(var(--s2), 1.5vw, var(--s4));
 }
 
-.viewer-controls button,
-.viewer-button {
+.control {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: var(--s2);
   min-width: 44px;
   min-height: 44px;
-  padding-inline: 0.9rem;
-  border: 1px solid var(--rule);
+  border: 1px solid transparent;
   background: transparent;
-  color: var(--paper);
-  font-size: 0.75rem;
-  letter-spacing: 0.16em;
+  color: var(--muted-strong);
+  font-size: 0.68rem;
+  letter-spacing: 0.18em;
   text-transform: uppercase;
   cursor: pointer;
-  transition: border-color 160ms ease, color 160ms ease;
+  transition:
+    color 200ms var(--ease-out),
+    border-color 200ms var(--ease-out),
+    background-color 200ms var(--ease-out);
 }
 
-.viewer-controls button:hover:not(:disabled),
-.viewer-button:hover {
+.control--icon {
+  border-color: var(--rule);
+  border-radius: 999px;
+}
+
+.control--text {
+  padding-inline: var(--s3);
+  border-color: var(--rule);
+}
+
+.control--solid {
+  padding-inline: var(--s6);
   border-color: var(--paper);
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 500;
 }
 
-.viewer-controls button:disabled {
-  color: var(--muted);
+.control:hover:not(:disabled) {
+  color: var(--paper);
+  border-color: var(--rule-strong);
+}
+
+.control--solid:hover:not(:disabled) {
+  background: #fff;
+  border-color: #fff;
+  color: var(--ink);
+}
+
+.control:disabled {
+  color: #55554f;
+  border-color: #ffffff0f;
   cursor: default;
 }
 
-.viewer-controls button:focus-visible,
-.viewer-button:focus-visible {
+.control:focus-visible {
   outline: 2px solid var(--paper);
   outline-offset: 3px;
 }
 
-.viewer-counter {
-  min-width: 8ch;
+.counter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 7ch;
+  justify-content: center;
   color: var(--muted);
-  font-size: 0.75rem;
-  letter-spacing: 0.16em;
-  text-align: center;
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
   font-variant-numeric: tabular-nums;
 }
 
-/* Development-only instrumentation for the Phase 1 rendering decision. */
-.viewer-perf {
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--rule);
-  color: var(--muted);
-  font-family: var(--font-geist-mono), monospace;
-  font-size: 0.7rem;
-  letter-spacing: 0.02em;
+.counter-current {
+  color: var(--paper);
 }
 
-.viewer-perf strong {
-  color: var(--paper);
-  margin-right: 0.5rem;
+.counter-sep {
+  color: #55554f;
 }
+
+/* Notices ----------------------------------------------------------------- */
+
+.viewer--notice {
+  place-content: center;
+  justify-items: center;
+  gap: var(--s4);
+  text-align: center;
+}
+
+.notice-title {
+  font-size: 0.95rem;
+  letter-spacing: 0.02em;
+  color: var(--paper);
+}
+
+.notice-body {
+  max-width: 46ch;
+  font-size: 0.85rem;
+  line-height: 1.6;
+  color: var(--muted-strong);
+}
+
+/* Panels (admin) ---------------------------------------------------------- */
+
+.panel {
+  width: min(100%, 27rem);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s6);
+  padding: clamp(var(--s6), 5vw, var(--s12));
+  border: 1px solid var(--rule);
+  background: var(--ink-raised);
+}
+
+.panel-title {
+  font-size: 1.1rem;
+  font-weight: 400;
+  letter-spacing: 0.26em;
+  text-indent: 0.26em;
+  text-transform: uppercase;
+}
+
+.panel-note {
+  font-size: 0.82rem;
+  line-height: 1.65;
+  color: var(--muted-strong);
+}
+
+.panel-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding-top: var(--s6);
+  border-top: 1px solid var(--rule);
+}
+
+.panel-block-title {
+  font-size: 0.72rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--paper);
+}
+
+.panel-back {
+  font-size: 0.72rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+  transition: color 200ms var(--ease-out);
+}
+
+.panel-back:hover {
+  color: var(--paper);
+}
+
+.panel-back:focus-visible {
+  outline: 2px solid var(--paper);
+  outline-offset: 3px;
+}
+
+/* Forms ------------------------------------------------------------------- */
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+
+.field-label {
+  font-size: 0.66rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--muted-strong);
+}
+
+.field-input {
+  min-height: 44px;
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--rule-strong);
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 0.9rem;
+  transition: border-color 200ms var(--ease-out);
+}
+
+.field-input:focus {
+  outline: none;
+  border-color: var(--paper);
+}
+
+.field-input:disabled {
+  color: var(--muted);
+}
+
+.form-error {
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: #f0b8b0;
+}
+
+/* Reduced motion ---------------------------------------------------------- */
 
 @media (prefers-reduced-motion: reduce) {
-  .viewer-controls button,
-  .viewer-button {
-    transition: none;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .flip-frame {
+    animation: none;
+  }
+
+  .flip-leaf-image {
+    opacity: 1;
   }
 }

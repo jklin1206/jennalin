@@ -1,27 +1,19 @@
+import { SiteHeader } from "@/components/site-header";
 import { PortfolioViewerLoader } from "@/components/portfolio-viewer";
 
 /**
- * Phase 1 proof of concept.
- *
- * Reads the PDF from a local path for now. Phase 4 replaces this with the
- * resolved Vercel Blob URL; the viewer only ever receives a plain string, so
- * that swap does not touch client code.
+ * Phase 2 reads the published book from `/public`. Phase 4 swaps these for the
+ * resolved Vercel Blob URLs; the viewer only ever receives plain strings, so
+ * that change does not reach client code.
  */
-const POC_PDF_URL = "/portfolio.pdf";
+const MANIFEST_URL = "/leaves/manifest.json";
+const PDF_URL = "/portfolio.pdf";
 
 export default function HomePage() {
   return (
-    <main className="page">
-      <header className="site-header">
-        <h1>Jenna Lin</h1>
-        <p>Portfolio</p>
-      </header>
-
-      <PortfolioViewerLoader
-        pdfUrl={POC_PDF_URL}
-        documentTitle="Jenna Lin — Architecture Portfolio"
-        showPerfOverlay={process.env.NODE_ENV === "development"}
-      />
-    </main>
+    <div className="page page--book">
+      <SiteHeader name="Jenna Lin" />
+      <PortfolioViewerLoader manifestUrl={MANIFEST_URL} pdfUrl={PDF_URL} />
+    </div>
   );
 }

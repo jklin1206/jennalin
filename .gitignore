@@ -52,3 +52,7 @@ next-env.d.ts
 # Vendored pdfjs-dist runtime assets (regenerate with: npm run sync:pdfjs-assets)
 /public/pdf.worker.min.mjs
 /public/pdfjs
+
+# Generated book leaves (regenerate with: npm run prerender)
+# Served from Vercel Blob in production.
+/public/leaves

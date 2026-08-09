@@ -1,94 +1,89 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  buildVirtualPages,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import {
   leafLabel,
-  windowAround,
-  type VirtualPageMap,
-} from "@/lib/pdf/virtual-pages";
-import {
-  loadPortfolioDocument,
-  readSourcePageSizes,
-  PdfLoadError,
-  SpreadRenderer,
-  type LoadedPortfolio,
-} from "@/lib/pdf/render-page";
+  leafWindow,
+  loadLeafManifest,
+  ManifestError,
+  type LeafManifest,
+} from "@/lib/leaves/manifest";
 import { FlipAdapter, type ViewMode } from "./flip-book-adapter";
+import { ViewerControls } from "./viewer-controls";
 
-type Status =
-  | "loading-document"
-  | "preparing-first-pages"
-  | "ready"
-  | "error";
+type Status = "loading" | "ready" | "empty" | "error";
 
 export interface PortfolioViewerProps {
+  /** URL of the generated leaf manifest. */
+  manifestUrl: string;
+  /** Original PDF, offered as a download. */
   pdfUrl: string;
-  /** Shown in the download control and as the accessible document name. */
-  documentTitle: string;
-  /** Renders the render-timing overlay used to settle the rendering decision. */
-  showPerfOverlay?: boolean;
 }
 
-interface PerfSample {
-  leafIndex: number;
-  ms: number;
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+
+/** Subscribes to the media query rather than mirroring it into state. */
+function usePrefersReducedMotion(): boolean {
+  return useSyncExternalStore(
+    (onChange) => {
+      const query = window.matchMedia(REDUCED_MOTION);
+      query.addEventListener("change", onChange);
+      return () => query.removeEventListener("change", onChange);
+    },
+    () => window.matchMedia(REDUCED_MOTION).matches,
+    () => false,
+  );
 }
 
-export function PortfolioViewer({
-  pdfUrl,
-  documentTitle,
-  showPerfOverlay = false,
-}: PortfolioViewerProps) {
+export function PortfolioViewer({ manifestUrl, pdfUrl }: PortfolioViewerProps) {
   const stageRef = useRef<HTMLDivElement>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
   const adapterRef = useRef<FlipAdapter | null>(null);
-  const rendererRef = useRef<SpreadRenderer | null>(null);
-  const docRef = useRef<LoadedPortfolio | null>(null);
-  const mapRef = useRef<VirtualPageMap | null>(null);
-  const renderedRef = useRef<Map<number, number>>(new Map());
 
-  const [status, setStatus] = useState<Status>("loading-document");
-  /**
-   * The page map lives in state as well as a ref. The ref is what the render
-   * loop reads; the state is what the flip-engine effect depends on, so the
-   * adapter is built only once the map genuinely exists.
-   */
-  const [map, setMap] = useState<VirtualPageMap | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string>("");
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [mode, setMode] = useState<ViewMode>("cover");
+  const [manifest, setManifest] = useState<LeafManifest | null>(null);
+  const [status, setStatus] = useState<Status>("loading");
+  const [errorMessage, setErrorMessage] = useState("");
+  const [index, setIndex] = useState(0);
+  const [mode, setMode] = useState<ViewMode>("spread");
   const [isFlipping, setIsFlipping] = useState(false);
-  const [label, setLabel] = useState({ current: 1, total: 0 });
-  const [perf, setPerf] = useState<PerfSample[]>([]);
-
-  const prefersReducedMotion =
-    typeof window !== "undefined" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reducedMotion = usePrefersReducedMotion();
 
   /**
-   * Size the flip frame so the book fits the available height.
+   * Size the book from the available height.
    *
-   * page-flip derives its height from the width it is given, so left alone it
-   * happily grows taller than the viewport and its hit area then covers the
-   * controls. Width is the only lever needed: for a book `cols` leaves wide,
-   * height = (width / cols) * (leafHeight / leafWidth), so capping width caps
-   * height. Returns true when the frame actually changed size.
+   * page-flip derives its height from whatever width it is handed, so left to
+   * itself it grows past the viewport and its hit area swallows the controls.
+   * For a book `cols` leaves wide, height = (width / cols) x leaf ratio, so
+   * capping width caps height.
    */
   const fitFrame = useCallback(
     (viewMode: ViewMode, leafAspectRatio: number): boolean => {
       const stage = stageRef.current;
-      const frame = containerRef.current;
+      const frame = frameRef.current;
       if (!stage || !frame) return false;
 
       const cols = viewMode === "single-page" ? 1 : 2;
-      const availableWidth = stage.clientWidth * 0.92;
+
+      // Collapse the frame before measuring. The stage is a grid item, so a
+      // frame that is currently too wide would otherwise stretch its own
+      // container and the measurement could never shrink.
+      const previous = frame.style.width;
+      frame.style.width = "0px";
+      const availableWidth = stage.clientWidth;
       const availableHeight = stage.clientHeight;
-      const widthLimitedByHeight = availableHeight * cols * leafAspectRatio;
-      const width = Math.floor(Math.min(availableWidth, widthLimitedByHeight));
+      frame.style.width = previous;
+
+      const width = Math.floor(
+        Math.min(availableWidth, availableHeight * cols * leafAspectRatio),
+      );
       if (width <= 0) return false;
 
-      const previous = frame.style.width;
       const next = `${width}px`;
       if (previous === next) return false;
       frame.style.width = next;
@@ -97,128 +92,73 @@ export function PortfolioViewer({
     [],
   );
 
-  /** Render every leaf in the active window, skipping ones already drawn. */
-  const renderWindow = useCallback(async (index: number) => {
-    const adapter = adapterRef.current;
-    const renderer = rendererRef.current;
-    const map = mapRef.current;
-    if (!adapter || !renderer || !map) return;
-
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const leafWidthPx = Math.round(adapter.leafWidthPx() * dpr);
-    if (leafWidthPx <= 0) return;
-
-    renderer.invalidateForWidthChange(leafWidthPx);
-
-    const wanted = windowAround(map.pages, index);
-    const wantedIndices = new Set(wanted.map((leaf) => leaf.index));
-
-    // Free leaves that fell outside the window so memory stays bounded.
-    for (const drawnIndex of [...renderedRef.current.keys()]) {
-      if (!wantedIndices.has(drawnIndex)) {
-        adapter.clearLeaf(drawnIndex);
-        renderedRef.current.delete(drawnIndex);
+  /** Load images for the leaves near the current position, drop the rest. */
+  const syncWindow = useCallback(
+    (current: number, loaded: LeafManifest) => {
+      const adapter = adapterRef.current;
+      if (!adapter) return;
+      const wanted = leafWindow(loaded.leaves, current);
+      const keep = new Set(wanted.map((leaf) => leaf.index));
+      for (const leaf of loaded.leaves) {
+        if (keep.has(leaf.index)) adapter.showLeaf(leaf.index, leaf);
+        else adapter.hideLeaf(leaf.index);
       }
-    }
+    },
+    [],
+  );
 
-    renderer.cancelExcept(
-      wanted.flatMap((leaf) => (leaf.sourcePage ? [leaf.sourcePage] : [])),
-    );
-
-    for (const leaf of wanted) {
-      if (renderedRef.current.get(leaf.index) === leafWidthPx) continue;
-      if (leaf.sourcePage === null) {
-        renderedRef.current.set(leaf.index, leafWidthPx);
-        continue;
-      }
-
-      const startedAt = performance.now();
-      const canvas = await renderer.renderLeaf(leaf, leafWidthPx);
-      if (!canvas) continue;
-
-      const elapsed = performance.now() - startedAt;
-      adapter.mountLeaf(leaf.index, canvas);
-      renderedRef.current.set(leaf.index, leafWidthPx);
-      setPerf((prev) =>
-        [...prev, { leafIndex: leaf.index, ms: elapsed }].slice(-40),
-      );
-    }
-  }, []);
-
-  // Load the document and build the virtual-page map.
+  // Fetch the manifest.
   useEffect(() => {
-    let cancelled = false;
     const abort = new AbortController();
-    // Captured so cleanup touches the same Map this effect ran against.
-    const rendered = renderedRef.current;
+    let cancelled = false;
 
-    (async () => {
-      try {
-        setStatus("loading-document");
-        const loaded = await loadPortfolioDocument(pdfUrl, abort.signal);
+    loadLeafManifest(manifestUrl, abort.signal)
+      .then((loaded) => {
         if (cancelled) return;
-        docRef.current = loaded;
-
-        setStatus("preparing-first-pages");
-        const sizes = await readSourcePageSizes(loaded.doc);
+        setManifest(loaded);
+      })
+      .catch((error: unknown) => {
         if (cancelled) return;
-
-        const built = buildVirtualPages(sizes);
-        mapRef.current = built;
-        rendererRef.current = new SpreadRenderer(loaded.doc);
-        setLabel(leafLabel(built, 0));
-        setMap(built);
-      } catch (error) {
-        if (cancelled) return;
+        if (error instanceof ManifestError && error.kind === "missing") {
+          setStatus("empty");
+          return;
+        }
         setErrorMessage(
-          error instanceof PdfLoadError
+          error instanceof ManifestError
             ? error.message
-            : "The portfolio could not be opened.",
+            : "The portfolio could not be loaded.",
         );
         setStatus("error");
-      }
-    })();
+      });
 
     return () => {
       cancelled = true;
       abort.abort();
-      rendererRef.current?.dispose();
-      rendererRef.current = null;
-      void docRef.current?.destroy().catch(() => {});
-      docRef.current = null;
-      mapRef.current = null;
-      setMap(null);
-      rendered.clear();
     };
-  }, [pdfUrl]);
+  }, [manifestUrl]);
 
-  // Stand up the flip engine once the map exists.
+  // Stand up the flip engine once the manifest is in hand.
   useEffect(() => {
-    const container = containerRef.current;
-    if (!container || !map) return;
+    const frame = frameRef.current;
+    if (!frame || !manifest) return;
 
     let cancelled = false;
-    const rendered = renderedRef.current;
-    const leafAspectRatio = map.leafWidthPt / map.leafHeightPt;
-
-    // Give page-flip a frame that already fits before it measures anything.
+    const leafAspectRatio = manifest.leafWidthPt / manifest.leafHeightPt;
     fitFrame("spread", leafAspectRatio);
 
     (async () => {
-      const adapter = await FlipAdapter.create(container, {
-        leafCount: map.pages.length,
+      const adapter = await FlipAdapter.create(frame, {
+        leaves: manifest.leaves,
         leafAspectRatio,
-        reducedMotion: prefersReducedMotion,
-        onFlip: (index) => {
-          setCurrentIndex(index);
-          setLabel(leafLabel(map, index));
-          void renderWindow(index);
+        reducedMotion,
+        onFlip: (next) => {
+          setIndex(next);
+          syncWindow(next, manifest);
         },
         onOrientationChange: setMode,
         onFlipStateChange: setIsFlipping,
         onReady: () => {
-          if (cancelled) return;
-          setStatus("ready");
+          if (!cancelled) setStatus("ready");
         },
       });
 
@@ -226,64 +166,36 @@ export function PortfolioViewer({
         adapter.destroy();
         return;
       }
-
       adapterRef.current = adapter;
-      await renderWindow(0);
+      syncWindow(0, manifest);
     })();
 
     return () => {
       cancelled = true;
       adapterRef.current?.destroy();
       adapterRef.current = null;
-      rendered.clear();
     };
-  }, [map, prefersReducedMotion, renderWindow, fitFrame]);
+  }, [manifest, reducedMotion, fitFrame, syncWindow]);
 
-  /**
-   * Keep the book inside the viewport as the mode or the window changes.
-   *
-   * page-flip re-measures its parent on window resize, so after resizing the
-   * frame ourselves we tell it to look again.
-   */
+  // Keep the book inside the viewport as the mode or window changes.
   useEffect(() => {
     const stage = stageRef.current;
-    if (!stage || !map) return;
-
-    const leafAspectRatio = map.leafWidthPt / map.leafHeightPt;
+    if (!stage || !manifest) return;
+    const leafAspectRatio = manifest.leafWidthPt / manifest.leafHeightPt;
     const refit = () => {
       if (fitFrame(mode, leafAspectRatio)) {
         window.dispatchEvent(new Event("resize"));
       }
     };
-
     refit();
     const observer = new ResizeObserver(refit);
     observer.observe(stage);
     return () => observer.disconnect();
-  }, [map, mode, fitFrame]);
-
-  // Re-render leaves at the new resolution after a meaningful resize.
-  useEffect(() => {
-    if (status !== "ready") return;
-    let timer: ReturnType<typeof setTimeout>;
-    const onResize = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        renderedRef.current.clear();
-        void renderWindow(adapterRef.current?.currentIndex() ?? currentIndex);
-      }, 250);
-    };
-    window.addEventListener("resize", onResize);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener("resize", onResize);
-    };
-  }, [status, currentIndex, renderWindow]);
+  }, [manifest, mode, fitFrame]);
 
   const goNext = useCallback(() => adapterRef.current?.next(), []);
   const goPrev = useCallback(() => adapterRef.current?.prev(), []);
 
-  // Arrow-key navigation, suppressed while focus sits in a form field.
   useEffect(() => {
     if (status !== "ready") return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -307,77 +219,76 @@ export function PortfolioViewer({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [status, goNext, goPrev]);
 
-  const slowest = perf.reduce((max, s) => Math.max(max, s.ms), 0);
-  const average = perf.length
-    ? perf.reduce((sum, s) => sum + s.ms, 0) / perf.length
-    : 0;
+  const label = manifest
+    ? leafLabel(manifest, index)
+    : { current: 0, total: 0 };
+  const atStart = index === 0;
+  const atEnd = manifest ? index >= manifest.contentLeafCount - 1 : false;
+
+  /*
+   * A closed book occupies only half the two-leaf frame, so the cover would
+   * otherwise sit right of centre with a dead half beside it. Nudging the frame
+   * by a quarter of its width centres whichever single leaf is showing.
+   */
+  const lastIndex = manifest ? manifest.leaves.length - 1 : 0;
+  const align =
+    mode !== "spread"
+      ? "none"
+      : index === 0
+        ? "front"
+        : index >= lastIndex
+          ? "back"
+          : "none";
+
+  if (status === "empty") {
+    return (
+      <section className="viewer viewer--notice">
+        <p className="notice-title">Nothing published yet</p>
+        <p className="notice-body">
+          The portfolio will appear here once it has been uploaded.
+        </p>
+      </section>
+    );
+  }
 
   if (status === "error") {
     return (
-      <div className="viewer-message" role="alert">
-        <p>{errorMessage}</p>
-        <a className="viewer-button" href={pdfUrl} download>
-          Download PDF
+      <section className="viewer viewer--notice" role="alert">
+        <p className="notice-title">{errorMessage}</p>
+        <a className="control control--text" href={pdfUrl} download>
+          Download the PDF instead
         </a>
-      </div>
+      </section>
     );
   }
 
   return (
-    <div className="viewer">
+    <section className="viewer" data-status={status} data-mode={mode}>
       <div ref={stageRef} className="viewer-stage">
         <div
-          ref={containerRef}
+          ref={frameRef}
           className="flip-frame"
-          aria-label="Architecture portfolio viewer"
+          data-align={align}
           role="region"
+          aria-label="Architecture portfolio, page by page"
         />
+        {status === "loading" && (
+          <p className="viewer-loading" role="status">
+            Opening
+          </p>
+        )}
       </div>
 
-      {status !== "ready" && (
-        <p className="viewer-message" role="status">
-          {status === "loading-document"
-            ? "Opening portfolio…"
-            : "Preparing pages…"}
-        </p>
-      )}
-
-      <div className="viewer-controls">
-        <button
-          type="button"
-          onClick={goPrev}
-          disabled={isFlipping || currentIndex === 0}
-          aria-label="Previous page"
-        >
-          ←
-        </button>
-
-        <p aria-live="polite" className="viewer-counter">
-          {label.total > 0 ? `${label.current} of ${label.total}` : "…"}
-        </p>
-
-        <button
-          type="button"
-          onClick={goNext}
-          disabled={isFlipping}
-          aria-label="Next page"
-        >
-          →
-        </button>
-
-        <a href={pdfUrl} download className="viewer-button">
-          Download PDF
-        </a>
-      </div>
-
-      {showPerfOverlay && perf.length > 0 && (
-        <div className="viewer-perf">
-          <strong>Render timing</strong> mode: {mode} · samples: {perf.length} ·
-          avg: {average.toFixed(0)} ms · slowest: {slowest.toFixed(0)} ms ·
-          last: {perf.at(-1)!.ms.toFixed(0)} ms (leaf {perf.at(-1)!.leafIndex})
-          <span className="sr-only">{documentTitle}</span>
-        </div>
-      )}
-    </div>
+      <ViewerControls
+        current={label.current}
+        total={label.total}
+        atStart={atStart}
+        atEnd={atEnd}
+        busy={isFlipping || status !== "ready"}
+        pdfUrl={pdfUrl}
+        onPrev={goPrev}
+        onNext={goNext}
+      />
+    </section>
   );
 }

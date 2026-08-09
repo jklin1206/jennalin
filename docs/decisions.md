@@ -28,7 +28,21 @@ For a single hard-coded owner with no adapter, no OAuth, and no user table, a
 bcrypt comparison plus a signed HTTP-only cookie satisfies every requirement in
 spec section 8 without taking a beta dependency on a moving API.
 
-## Rendering: decided by measurement in Phase 1
+## Rendering: pre-rendered leaves (settled 2026-08-09)
+
+Phase 1 measured it and the owner approved the switch. The book is rendered
+once, ahead of time, into WebP leaves; the viewer consumes a manifest of images
+and ships no PDF renderer at all. 85.4 MB became 7.2 MB, and the public client
+bundle lost PDF.js entirely.
+
+`scripts/prerender-leaves.ts` does this locally today. Phase 4 moves it into the
+admin upload, where the owner's browser converts the PDF at publish time. That
+keeps it off a Vercel function, which is what the spec's size limits require
+anyway. `lib/pdf/render-page.ts` is retained unused for exactly that purpose.
+
+The original reasoning follows.
+
+## Rendering: originally deferred to measurement in Phase 1
 
 The spec (section 12) assumes bandwidth and memory are the binding constraints
 and defers any conversion pipeline past v1. Measurement says otherwise.
@@ -67,3 +81,22 @@ WebAssembly OpenJPEG build that must be pointed at with `wasmUrl`. Without it,
 decoding fails **silently** apart from a console warning, and affected pages
 render incomplete. `cMapUrl`, `iccUrl`, and `standardFontDataUrl` are configured
 for the same reason.
+
+## Local `.env` files silently truncate bcrypt hashes
+
+A bcrypt hash begins `$2b$12$`. dotenv expands an unescaped `$` as a variable
+reference, so `ADMIN_PASSWORD_HASH` loaded as a 41-character fragment of the
+60-character hash and every sign-in failed with a correct password and no useful
+error. Quoting does not prevent it; escaping each `$` as `\$` does.
+
+Vercel environment variables are not processed by dotenv, so the hash is pasted
+there unescaped. Documented in `.env.example` and the README because it costs an
+hour to rediscover.
+
+## The admin entrance is a gesture, not a link
+
+Spec section 4 asks for no prominent public admin navigation. Three taps on the
+wordmark within 700ms opens sign-in, with a faint rule growing under the name so
+the gesture acknowledges itself. `/admin` still resolves if typed, so this is a
+shortcut rather than the only way in, and the heading is not exposed as an
+interactive control to assistive technology.

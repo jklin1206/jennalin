@@ -3,9 +3,9 @@
 /**
  * The only place that knows `page-flip` exists.
  *
- * Everything above this file speaks in leaf indices. If the proof of concept
- * shows page-flip cannot carry React 19 or lazy canvas updates, this file is
- * the single thing that gets replaced with a CSS 3D implementation.
+ * Everything above this file speaks in leaf indices. If page-flip is ever
+ * replaced with a CSS 3D implementation, this file is the single thing that
+ * changes.
  *
  * The adapter builds and owns its leaf elements imperatively. React never
  * renders them, because page-flip reparents its pages into an internal wrapper
@@ -18,15 +18,16 @@ import type {
   PageFlip as PageFlipType,
   PageFlipSettings,
 } from "page-flip";
+import type { LeafManifestEntry } from "@/lib/leaves/manifest";
 
-export type ViewMode = "cover" | "single-page" | "spread";
+export type ViewMode = "single-page" | "spread";
 
 export interface FlipAdapterOptions {
-  leafCount: number;
+  leaves: LeafManifestEntry[];
   leafAspectRatio: number;
   reducedMotion: boolean;
   onFlip: (index: number) => void;
-  onOrientationChange: (mode: Exclude<ViewMode, "cover">) => void;
+  onOrientationChange: (mode: ViewMode) => void;
   onFlipStateChange: (isFlipping: boolean) => void;
   onReady: () => void;
 }
@@ -35,7 +36,7 @@ const BASE_LEAF_WIDTH = 612;
 
 export class FlipAdapter {
   private flip: PageFlipType | null = null;
-  private readonly leaves: HTMLDivElement[] = [];
+  private readonly leafEls: HTMLDivElement[] = [];
   private destroyed = false;
 
   private constructor(
@@ -43,10 +44,6 @@ export class FlipAdapter {
     private readonly options: FlipAdapterOptions,
   ) {}
 
-  /**
-   * Build the adapter. Dynamic-imports page-flip so it never reaches the
-   * server bundle.
-   */
   static async create(
     container: HTMLElement,
     options: FlipAdapterOptions,
@@ -62,14 +59,23 @@ export class FlipAdapter {
 
     const stage = document.createElement("div");
     stage.className = "flip-stage";
-    for (let i = 0; i < this.options.leafCount; i += 1) {
+
+    this.options.leaves.forEach((entry, i) => {
       const leaf = document.createElement("div");
       leaf.className = "flip-leaf";
       leaf.dataset.leafIndex = String(i);
-      leaf.setAttribute("role", "img");
-      this.leaves.push(leaf);
+      // Leaf 0 opens on the right like a closed book; the run then alternates.
+      // Knowing the side lets each page carry its own binding shadow, which
+      // stays attached to the page while it turns.
+      leaf.dataset.side = i % 2 === 0 ? "right" : "left";
+      if (entry.isBackCover) leaf.dataset.backCover = "true";
+      if (entry.placeholder) {
+        leaf.style.backgroundImage = `url("${entry.placeholder}")`;
+      }
+      this.leafEls.push(leaf);
       stage.appendChild(leaf);
-    }
+    });
+
     this.container.appendChild(stage);
 
     const height = Math.round(BASE_LEAF_WIDTH / this.options.leafAspectRatio);
@@ -77,21 +83,17 @@ export class FlipAdapter {
       width: BASE_LEAF_WIDTH,
       height,
       size: "stretch",
-      minWidth: 260,
-      maxWidth: 1400,
-      minHeight: Math.round(260 / this.options.leafAspectRatio),
-      maxHeight: Math.round(1400 / this.options.leafAspectRatio),
-      // The cover, and the synthetic back cover, stand alone.
+      minWidth: 240,
+      maxWidth: 1600,
+      minHeight: Math.round(240 / this.options.leafAspectRatio),
+      maxHeight: Math.round(1600 / this.options.leafAspectRatio),
       showCover: true,
-      // Lets page-flip collapse to one leaf on narrow viewports.
       usePortrait: true,
-      // Vertical page scrolling must keep working on touch devices.
       mobileScrollSupport: true,
       useMouseEvents: true,
-      // Reduced motion gets an effectively instant change with no curl shadow.
       drawShadow: !this.options.reducedMotion,
-      maxShadowOpacity: this.options.reducedMotion ? 0 : 0.35,
-      flippingTime: this.options.reducedMotion ? 0 : 750,
+      maxShadowOpacity: this.options.reducedMotion ? 0 : 0.5,
+      flippingTime: this.options.reducedMotion ? 0 : 820,
       swipeDistance: 30,
     };
 
@@ -106,31 +108,40 @@ export class FlipAdapter {
       this.options.onOrientationChange(this.toMode(e.data)),
     );
 
-    flip.loadFromHTML(this.leaves);
+    flip.loadFromHTML(this.leafEls);
     this.options.onOrientationChange(this.toMode(flip.getOrientation()));
     this.options.onReady();
   }
 
-  private toMode(orientation: FlipOrientation): Exclude<ViewMode, "cover"> {
+  private toMode(orientation: FlipOrientation): ViewMode {
     return orientation === "portrait" ? "single-page" : "spread";
   }
 
-  /** The element a rendered leaf canvas should be mounted into. */
-  leafElement(index: number): HTMLDivElement | null {
-    return this.leaves[index] ?? null;
+  /** Attach a leaf's full-resolution image. Idempotent. */
+  showLeaf(index: number, entry: LeafManifestEntry): void {
+    const leaf = this.leafEls[index];
+    if (!leaf || !entry.file) return;
+    if (leaf.querySelector("img")) return;
+
+    const img = document.createElement("img");
+    img.className = "flip-leaf-image";
+    img.decoding = "async";
+    img.alt = "";
+    img.src = entry.file;
+    img.addEventListener(
+      "load",
+      () => leaf.setAttribute("data-loaded", "true"),
+      { once: true },
+    );
+    leaf.appendChild(img);
   }
 
-  /** Replace a leaf's contents with a freshly rendered canvas. */
-  mountLeaf(index: number, canvas: HTMLCanvasElement): void {
-    const leaf = this.leaves[index];
+  /** Drop a leaf's image, leaving its blurred stand-in behind. */
+  hideLeaf(index: number): void {
+    const leaf = this.leafEls[index];
     if (!leaf) return;
-    canvas.className = "flip-leaf-canvas";
-    leaf.replaceChildren(canvas);
-  }
-
-  /** Release a leaf's bitmap while keeping its slot in the book. */
-  clearLeaf(index: number): void {
-    this.leaves[index]?.replaceChildren();
+    leaf.querySelector("img")?.remove();
+    leaf.removeAttribute("data-loaded");
   }
 
   next(): void {
@@ -149,23 +160,16 @@ export class FlipAdapter {
     return this.flip?.getCurrentPageIndex() ?? 0;
   }
 
-  /** CSS-pixel width of a single leaf as currently laid out. */
-  leafWidthPx(): number {
-    const bounds = this.flip?.getBoundsRect();
-    return bounds?.pageWidth ?? BASE_LEAF_WIDTH;
-  }
-
   destroy(): void {
     this.destroyed = true;
     try {
       this.flip?.destroy();
     } catch {
-      // page-flip throws if it is torn down before init settles, which happens
-      // under React StrictMode's double mount. The DOM is discarded below
-      // either way.
+      // page-flip throws if torn down before init settles, which happens under
+      // React StrictMode's double mount. The DOM is discarded below regardless.
     }
     this.flip = null;
-    this.leaves.length = 0;
+    this.leafEls.length = 0;
     this.container.replaceChildren();
   }
 }

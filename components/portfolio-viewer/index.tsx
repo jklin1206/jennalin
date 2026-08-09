@@ -14,10 +14,16 @@ const PortfolioViewer = dynamic(
   () => import("./portfolio-viewer").then((m) => m.PortfolioViewer),
   {
     ssr: false,
+    // Reserves the book's box so nothing shifts when the viewer arrives.
     loading: () => (
-      <div className="viewer-placeholder" role="status" aria-live="polite">
-        Opening portfolio…
-      </div>
+      <section className="viewer" data-status="loading">
+        <div className="viewer-stage">
+          <div className="flip-frame flip-frame--reserved" />
+          <p className="viewer-loading" role="status" aria-live="polite">
+            Opening
+          </p>
+        </div>
+      </section>
     ),
   },
 );
