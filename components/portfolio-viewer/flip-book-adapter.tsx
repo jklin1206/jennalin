@@ -24,7 +24,7 @@ export interface FlipAdapterOptions {
   leafAspectRatio: number;
   reducedMotion: boolean;
   /** Set on the closing leaf, so the book ends on something rather than nothing. */
-  colophon: { name: string; contact: string };
+  colophon: { name: string; email: string; phone: string };
   /** Whether the space suits two leaves side by side. */
   mode: ViewMode;
   onFlip: (index: number) => void;
@@ -50,6 +50,29 @@ const MAX_QUEUED_TURNS = 10;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
+}
+
+/**
+ * The closing page's contact lines, set the way they would be printed.
+ *
+ * A phone number is stored as digits so it can be dialled, but a run of eleven
+ * of them is not something anyone reads. North American numbers are grouped;
+ * anything else is left as given rather than guessed at.
+ */
+function contactLines(colophon: {
+  email: string;
+  phone: string;
+}): { text: string; href: string }[] {
+  const digits = colophon.phone.replace(/\D/g, "");
+  const grouped =
+    digits.length === 11 && digits.startsWith("1")
+      ? `+1 ${digits.slice(1, 4)} ${digits.slice(4, 7)} ${digits.slice(7)}`
+      : colophon.phone;
+
+  return [
+    { text: colophon.email, href: `mailto:${colophon.email}` },
+    { text: grouped, href: `tel:+${digits}` },
+  ];
 }
 
 /**
@@ -114,11 +137,16 @@ export class FlipAdapter {
         name.textContent = this.options.colophon.name;
         colophon.appendChild(name);
 
-        const contact = document.createElement("a");
-        contact.className = "flip-leaf-colophon-contact";
-        contact.href = `mailto:${this.options.colophon.contact}`;
-        contact.textContent = this.options.colophon.contact;
-        colophon.appendChild(contact);
+        const contacts = document.createElement("div");
+        contacts.className = "flip-leaf-colophon-contacts";
+        for (const { text, href } of contactLines(this.options.colophon)) {
+          const line = document.createElement("a");
+          line.className = "flip-leaf-colophon-contact";
+          line.href = href;
+          line.textContent = text;
+          contacts.appendChild(line);
+        }
+        colophon.appendChild(contacts);
 
         leaf.appendChild(colophon);
       }

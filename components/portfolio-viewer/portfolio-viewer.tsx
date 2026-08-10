@@ -26,8 +26,9 @@ export interface PortfolioViewerProps {
   pdfUrl: string;
   /** Whose portfolio this is; closes the book on the back cover. */
   owner: string;
-  /** Shown with the name on the back cover, as a mailto link. */
-  contact: string;
+  /** Shown with the name on the back cover, as mailto and tel links. */
+  email: string;
+  phone: string;
 }
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
@@ -50,7 +51,8 @@ export function PortfolioViewer({
   manifestUrl,
   pdfUrl,
   owner,
-  contact,
+  email,
+  phone,
 }: PortfolioViewerProps) {
   const stageRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
@@ -177,7 +179,7 @@ export function PortfolioViewer({
           leaves: manifest.leaves,
           leafAspectRatio,
           reducedMotion,
-          colophon: { name: owner, contact },
+          colophon: { name: owner, email, phone },
           mode: initialMode,
           onFlip: (next) => {
             setIndex(next);
@@ -208,7 +210,7 @@ export function PortfolioViewer({
       adapterRef.current?.destroy();
       adapterRef.current = null;
     };
-  }, [manifest, reducedMotion, owner, contact, fitFrame, syncWindow]);
+  }, [manifest, reducedMotion, owner, email, phone, fitFrame, syncWindow]);
 
   // Keep the book filling the viewport as the window changes.
   useEffect(() => {

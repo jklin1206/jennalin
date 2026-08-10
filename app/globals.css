@@ -288,8 +288,10 @@ body {
  * Centred by absolute position rather than by grid: page-flip writes `display`
  * onto every leaf inline, so a display-based layout here would be overridden.
  *
- * No rules around it. The board is already a frame, and the name has to be the
- * brightest thing on a page that holds nothing else.
+ * No rules, and nothing set large. The closing page is an address, not a title
+ * page: it should be found when it is looked for and stay quiet until then, so
+ * the name is small and widely tracked and the contact lines sit under it in a
+ * lighter grey.
  */
 .flip-leaf-colophon {
   position: absolute;
@@ -299,25 +301,31 @@ body {
   z-index: 3;
   display: grid;
   justify-items: center;
-  gap: clamp(var(--s3), 1.6vh, var(--s6));
+  gap: clamp(var(--s3), 1.2vh, var(--s4));
   padding-inline: var(--s6);
   text-align: center;
 }
 
 .flip-leaf-colophon-name {
-  font-size: clamp(0.95rem, 2vw, 1.5rem);
-  letter-spacing: 0.42em;
+  font-size: clamp(0.62rem, 0.95vw, 0.78rem);
+  letter-spacing: 0.5em;
   /* Centred text, so the trailing letter-space does need cancelling. */
-  text-indent: 0.42em;
+  text-indent: 0.5em;
   text-transform: uppercase;
-  color: var(--paper);
+  color: var(--muted-strong);
   white-space: nowrap;
 }
 
+.flip-leaf-colophon-contacts {
+  display: grid;
+  justify-items: center;
+  gap: var(--s1);
+}
+
 .flip-leaf-colophon-contact {
-  font-size: clamp(0.7rem, 1.15vw, 0.92rem);
+  font-size: clamp(0.58rem, 0.85vw, 0.72rem);
   letter-spacing: 0.06em;
-  color: var(--muted-strong);
+  color: #6f6f6a;
   text-decoration: none;
   overflow-wrap: anywhere;
   transition: color 200ms var(--ease-out);
