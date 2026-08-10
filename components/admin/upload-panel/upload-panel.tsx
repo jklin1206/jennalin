@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   describeFileProblem,
@@ -11,6 +12,7 @@ import type {
   PublishOutcome,
   PublishProgress,
 } from "@/lib/blob/publish-client";
+import type { PortfolioPointer } from "@/lib/blob/publication";
 
 /**
  * Replace the live portfolio.
@@ -56,7 +58,18 @@ interface Detected {
   bookPages: number;
 }
 
-export function UploadPanel() {
+const PUBLISHED_ON = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
+
+export interface UploadPanelProps {
+  /** What was live when the page was rendered. */
+  initialPointer: PortfolioPointer | null;
+}
+
+export function UploadPanel({ initialPointer }: UploadPanelProps) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -67,6 +80,16 @@ export function UploadPanel() {
   const [error, setError] = useState("");
   const [outcome, setOutcome] = useState<PublishOutcome | null>(null);
   const [dragging, setDragging] = useState(false);
+  /*
+   * What is live, held here rather than read back from the server.
+   *
+   * Promotion returns the pointer it just wrote, and that is the truth sooner
+   * than any read of it: Blob takes a few seconds to serve a write back, so a
+   * refresh fired the instant a publish finishes reports the book it replaced.
+   * Showing the previous file under "Currently live" directly after being told
+   * the new one is live reads as a publish that did not happen.
+   */
+  const [live, setLive] = useState<PortfolioPointer | null>(initialPointer);
 
   const busy = progress !== null;
 
@@ -145,6 +168,7 @@ export function UploadPanel() {
       });
 
       setOutcome(result);
+      setLive(result.pointer);
       setFile(null);
       if (inputRef.current) inputRef.current.value = "";
       // Redraws the panel above with what is now live.
@@ -163,17 +187,53 @@ export function UploadPanel() {
   const shown = progress ? describeProgress(progress) : null;
 
   return (
-    <div className="panel-block">
-      <p className="panel-block-title">Replace the portfolio</p>
-      <p className="panel-note">
-        A PDF up to {formatMegabytes(MAX_PDF_BYTES)}. Your browser converts
-        it to page images before publishing, which takes a few minutes for a
-        large document. The portfolio on the site does not change until that
-        finishes.
-      </p>
+    <>
+      <div className="panel-block">
+        <p className="panel-block-title">Currently live</p>
+        {live ? (
+          <>
+            <dl className="meta">
+              <dt className="meta-label">File</dt>
+              <dd className="meta-value">{live.sourceName}</dd>
+              <dt className="meta-label">Published</dt>
+              <dd className="meta-value">
+                <time dateTime={live.publishedAt}>
+                  {PUBLISHED_ON.format(new Date(live.publishedAt))}
+                </time>
+              </dd>
+              <dt className="meta-label">Pages</dt>
+              <dd className="meta-value">{live.leafCount}</dd>
+            </dl>
+            <div className="panel-actions">
+              <Link className="control control--text" href="/">
+                <span className="control-label">View</span>
+              </Link>
+              {/* No `download`: the blob is cross-origin, where browsers
+                  ignore the attribute and open the file anyway. */}
+              <a className="control control--text" href={live.pdfUrl}>
+                <span className="control-label">PDF</span>
+              </a>
+            </div>
+          </>
+        ) : (
+          <p className="panel-note">
+            Nothing has been published yet. The site is showing whatever is in
+            the repository&rsquo;s public folder.
+          </p>
+        )}
+      </div>
 
-      <div className="form">
-        {/*
+      <div className="panel-block">
+        <p className="panel-block-title">Replace the portfolio</p>
+        <p className="panel-note">
+          A PDF up to {formatMegabytes(MAX_PDF_BYTES)}. Your browser converts it
+          to page images before publishing, which takes a few minutes for a
+          large document. The portfolio on the site does not change until that
+          finishes.
+        </p>
+
+        <div className="form">
+          {/*
           The real input is the click target, not a stand-in for it.
 
           It is rendered on top of the button at zero opacity, so a press lands
@@ -186,115 +246,120 @@ export function UploadPanel() {
           Dropping a file works too, and is the way through if the dialog will
           not open at all.
         */}
-        <div className="field">
-          <label className="field-label" htmlFor={FILE_INPUT_ID}>
-            Portfolio PDF
-          </label>
-          <div
-            className="file-drop"
-            data-dragging={dragging || undefined}
-            onDragOver={(event) => {
-              if (busy) return;
-              event.preventDefault();
-              setDragging(true);
-            }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={(event) => {
-              event.preventDefault();
-              setDragging(false);
-              if (busy) return;
-              acceptFile(event.dataTransfer.files?.[0] ?? null);
-            }}
-          >
-            <span className="file-trigger">
-              <span className="control control--text" aria-hidden="true">
-                <span className="control-label">Choose file</span>
-              </span>
-              <input
-                ref={inputRef}
-                id={FILE_INPUT_ID}
-                className="file-input"
-                type="file"
-                accept="application/pdf,.pdf"
-                onChange={onPick}
-                disabled={busy}
-              />
-            </span>
-            <span className="file-picker-name">
-              {file
-                ? `${file.name} \u00b7 ${formatMegabytes(file.size)}`
-                : "or drop a PDF here"}
-            </span>
-          </div>
-        </div>
-
-        {problem && (
-          <p className="form-error" role="alert">
-            {problem}
-          </p>
-        )}
-
-        {shown && (
-          <div className="progress-group">
+          <div className="field">
+            <label className="field-label" htmlFor={FILE_INPUT_ID}>
+              Portfolio PDF
+            </label>
             <div
-              className="progress"
-              role="progressbar"
-              aria-label="Publishing progress"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={
-                shown.ratio === null ? undefined : Math.round(shown.ratio * 100)
-              }
+              className="file-drop"
+              data-dragging={dragging || undefined}
+              onDragOver={(event) => {
+                if (busy) return;
+                event.preventDefault();
+                setDragging(true);
+              }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={(event) => {
+                event.preventDefault();
+                setDragging(false);
+                if (busy) return;
+                acceptFile(event.dataTransfer.files?.[0] ?? null);
+              }}
             >
-              <span
-                className="progress-fill"
-                style={{ "--progress": shown.ratio ?? 0 } as React.CSSProperties}
-              />
+              <span className="file-trigger">
+                <span className="control control--text" aria-hidden="true">
+                  <span className="control-label">Choose file</span>
+                </span>
+                <input
+                  ref={inputRef}
+                  id={FILE_INPUT_ID}
+                  className="file-input"
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  onChange={onPick}
+                  disabled={busy}
+                />
+              </span>
+              <span className="file-picker-name">
+                {file
+                  ? `${file.name} \u00b7 ${formatMegabytes(file.size)}`
+                  : "or drop a PDF here"}
+              </span>
             </div>
-            <p className="progress-note" role="status" aria-live="polite">
-              {shown.label}
-            </p>
-            {detected && (
-              <p className="progress-detail">
-                {detected.sourcePages} PDF{" "}
-                {detected.sourcePages === 1 ? "page" : "pages"} became{" "}
-                {detected.bookPages} book pages
-              </p>
-            )}
           </div>
-        )}
 
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        )}
-
-        {outcome && (
-          <div className="form" role="status">
-            <p className="form-success">
-              Published. {outcome.pointer.leafCount} pages are live.
+          {problem && (
+            <p className="form-error" role="alert">
+              {problem}
             </p>
-            {outcome.cleanupIncomplete && (
-              <p className="panel-note">
-                The previous files could not all be removed. Publishing again
-                will retry.
-              </p>
-            )}
-          </div>
-        )}
+          )}
 
-        <button
-          type="button"
-          className="control control--solid"
-          onClick={publish}
-          aria-disabled={busy || !file || undefined}
-        >
-          <span className="control-label">
-            {busy ? "Publishing" : "Publish portfolio"}
-          </span>
-        </button>
+          {shown && (
+            <div className="progress-group">
+              <div
+                className="progress"
+                role="progressbar"
+                aria-label="Publishing progress"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={
+                  shown.ratio === null
+                    ? undefined
+                    : Math.round(shown.ratio * 100)
+                }
+              >
+                <span
+                  className="progress-fill"
+                  style={
+                    { "--progress": shown.ratio ?? 0 } as React.CSSProperties
+                  }
+                />
+              </div>
+              <p className="progress-note" role="status" aria-live="polite">
+                {shown.label}
+              </p>
+              {detected && (
+                <p className="progress-detail">
+                  {detected.sourcePages} PDF{" "}
+                  {detected.sourcePages === 1 ? "page" : "pages"} became{" "}
+                  {detected.bookPages} book pages
+                </p>
+              )}
+            </div>
+          )}
+
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
+
+          {outcome && (
+            <div className="form" role="status">
+              <p className="form-success">
+                Published. {outcome.pointer.leafCount} pages are live.
+              </p>
+              {outcome.cleanupIncomplete && (
+                <p className="panel-note">
+                  The previous files could not all be removed. Publishing again
+                  will retry.
+                </p>
+              )}
+            </div>
+          )}
+
+          <button
+            type="button"
+            className="control control--solid"
+            onClick={publish}
+            aria-disabled={busy || !file || undefined}
+          >
+            <span className="control-label">
+              {busy ? "Publishing" : "Publish portfolio"}
+            </span>
+          </button>
+        </div>
       </div>
-    </div>
+    </>
   );
 }

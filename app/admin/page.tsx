@@ -11,12 +11,6 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-const PUBLISHED_ON = new Intl.DateTimeFormat("en-GB", {
-  day: "numeric",
-  month: "long",
-  year: "numeric",
-});
-
 export default async function AdminPage() {
   // Checked here as well as in proxy.ts: route protection alone is not enough.
   const owner = await currentOwner();
@@ -31,44 +25,8 @@ export default async function AdminPage() {
         <h1 className="panel-title">Portfolio</h1>
         <p className="panel-note">Signed in as {owner}.</p>
 
-        <div className="panel-block">
-          <p className="panel-block-title">Currently live</p>
-          {pointer ? (
-            <>
-              <dl className="meta">
-                <dt className="meta-label">File</dt>
-                <dd className="meta-value">{pointer.sourceName}</dd>
-                <dt className="meta-label">Published</dt>
-                <dd className="meta-value">
-                  <time dateTime={pointer.publishedAt}>
-                    {PUBLISHED_ON.format(new Date(pointer.publishedAt))}
-                  </time>
-                </dd>
-                <dt className="meta-label">Pages</dt>
-                <dd className="meta-value">{pointer.leafCount}</dd>
-              </dl>
-              <div className="panel-actions">
-                <Link className="control control--text" href="/">
-                  <span className="control-label">View</span>
-                </Link>
-                {/* No `download`: the blob is cross-origin, where browsers
-                    ignore the attribute and open the file anyway. */}
-                <a className="control control--text" href={pointer.pdfUrl}>
-                  <span className="control-label">PDF</span>
-                </a>
-              </div>
-            </>
-          ) : (
-            <p className="panel-note">
-              {blobConfigured
-                ? "Nothing has been published yet. The site is showing whatever is in the repository's public folder."
-                : "Storage is not configured for this deployment, so the site is showing the pre-rendered book from the public folder."}
-            </p>
-          )}
-        </div>
-
         {blobConfigured ? (
-          <UploadPanelLoader />
+          <UploadPanelLoader initialPointer={pointer} />
         ) : (
           <div className="panel-block">
             <p className="panel-block-title">Replace the portfolio</p>

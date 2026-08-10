@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import type { UploadPanelProps } from "./upload-panel";
 
 /**
  * Client-only entry point for the upload panel.
@@ -20,13 +21,13 @@ const UploadPanel = dynamic(
     // Holds the block's shape so the panel does not jump when it arrives.
     loading: () => (
       <div className="panel-block">
-        <p className="panel-block-title">Replace the portfolio</p>
+        <p className="panel-block-title">Currently live</p>
         <p className="panel-note">Loading</p>
       </div>
     ),
   },
 );
 
-export function UploadPanelLoader() {
-  return <UploadPanel />;
+export function UploadPanelLoader({ initialPointer }: UploadPanelProps) {
+  return <UploadPanel initialPointer={initialPointer} />;
 }
