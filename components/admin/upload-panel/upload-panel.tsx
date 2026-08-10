@@ -234,22 +234,23 @@ export function UploadPanel({ initialPointer }: UploadPanelProps) {
 
         <div className="form">
           {/*
-          The real input is the click target, not a stand-in for it.
+            Dropping comes first, and the dialog second.
 
-          It is rendered on top of the button at zero opacity, so a press lands
-          on the file input itself: no programmatic `.click()`, no hidden
-          element the browser might refuse to open a dialog for, and no reliance
-          on `::file-selector-button`, whose behaviour belongs to the browser
-          rather than to this page. The input keeps its label, its focus and its
-          place in the tab order; the button beneath is decoration.
+            The dialog is the browser's to open, and it is not always willing:
+            an extension holding Chrome's debugger over the tab has file chooser
+            events routed to it instead of to the operating system, and the
+            picker simply never appears. Nothing on this page can overrule that,
+            so the drop target is the one that is made obvious and the dialog is
+            offered underneath it.
 
-          Dropping a file works too, and is the way through if the dialog will
-          not open at all.
-        */}
+            The input is still real, and still the click target: it is laid over
+            the button at zero opacity rather than clicked through JavaScript,
+            so it keeps its label, its focus and its place in the tab order.
+          */}
           <div className="field">
-            <label className="field-label" htmlFor={FILE_INPUT_ID}>
+            <span className="field-label" id={`${FILE_INPUT_ID}-label`}>
               Portfolio PDF
-            </label>
+            </span>
             <div
               className="file-drop"
               data-dragging={dragging || undefined}
@@ -266,9 +267,17 @@ export function UploadPanel({ initialPointer }: UploadPanelProps) {
                 acceptFile(event.dataTransfer.files?.[0] ?? null);
               }}
             >
+              <p className="file-drop-headline">
+                {file
+                  ? `${file.name} \u00b7 ${formatMegabytes(file.size)}`
+                  : "Drag your portfolio PDF here"}
+              </p>
+              <p className="file-drop-alternative">or</p>
               <span className="file-trigger">
                 <span className="control control--text" aria-hidden="true">
-                  <span className="control-label">Choose file</span>
+                  <span className="control-label">
+                    {file ? "Choose a different file" : "Choose file"}
+                  </span>
                 </span>
                 <input
                   ref={inputRef}
@@ -278,13 +287,13 @@ export function UploadPanel({ initialPointer }: UploadPanelProps) {
                   accept="application/pdf,.pdf"
                   onChange={onPick}
                   disabled={busy}
+                  aria-labelledby={`${FILE_INPUT_ID}-label`}
                 />
               </span>
-              <span className="file-picker-name">
-                {file
-                  ? `${file.name} \u00b7 ${formatMegabytes(file.size)}`
-                  : "or drop a PDF here"}
-              </span>
+              <p className="file-drop-note">
+                If nothing opens when you choose a file, a browser extension is
+                blocking it. Dragging the PDF here works regardless.
+              </p>
             </div>
           </div>
 

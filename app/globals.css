@@ -636,20 +636,21 @@ body {
 /*
  * The file picker.
  *
- * The input is laid over the button at zero opacity, so the press lands on the
- * real file input rather than on something that has to forward it. That keeps
- * the browser's own dialog behaviour on the only element entitled to open it,
- * and leaves the input labelled, focusable and in the tab order. The button
- * underneath is decoration, which is why the wrapper carries the focus ring.
+ * Dropping is the affordance that is made obvious, because it is the one this
+ * page controls. Opening a file dialog is the browser's to grant, and an
+ * extension holding the debugger over the tab can swallow it entirely, so the
+ * button sits inside the drop target rather than standing in for it.
+ *
+ * The input is laid over that button at zero opacity, so a press lands on the
+ * real file input and not on something forwarding to it.
  */
 .file-drop {
-  display: flex;
-  align-items: center;
-  gap: var(--s3);
-  min-width: 0;
-  padding: var(--s2);
-  margin-inline: calc(var(--s2) * -1);
-  border: 1px dashed transparent;
+  display: grid;
+  justify-items: center;
+  gap: var(--s2);
+  padding: clamp(var(--s6), 4vh, var(--s8)) var(--s4);
+  border: 1px dashed var(--rule-strong);
+  text-align: center;
   transition:
     border-color 200ms var(--ease-out),
     background-color 200ms var(--ease-out);
@@ -657,14 +658,34 @@ body {
 
 /* A file is over the panel and will be taken if it is let go. */
 .file-drop[data-dragging] {
-  border-color: var(--rule-strong);
-  background: #ffffff08;
+  border-color: var(--paper);
+  background: #ffffff0d;
+}
+
+.file-drop-headline {
+  font-size: 0.85rem;
+  color: var(--paper);
+  overflow-wrap: anywhere;
+}
+
+.file-drop-alternative {
+  font-size: 0.66rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.file-drop-note {
+  max-width: 34ch;
+  margin-top: var(--s2);
+  font-size: 0.7rem;
+  line-height: 1.55;
+  color: var(--muted);
 }
 
 .file-trigger {
   position: relative;
   display: inline-flex;
-  flex: none;
 }
 
 .file-input {
@@ -693,12 +714,6 @@ body {
 .file-trigger:has(.file-input:disabled) .control {
   color: #55554f;
   border-color: #ffffff0f;
-}
-
-.file-picker-name {
-  font-size: 0.78rem;
-  color: var(--muted);
-  overflow-wrap: anywhere;
 }
 
 /* Progress ---------------------------------------------------------------- */
